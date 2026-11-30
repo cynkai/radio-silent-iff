@@ -16,3 +16,4 @@
 .replay-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
 .replay-actions button[aria-pressed="true"] { border-color: var(--cyan); }
 .playback-suspended *, .playback-suspended *::before, .playback-suspended *::after { animation-play-state: paused !important; }
+.playback-final *, .playback-final *::before, .playback-final *::after { animation: none !important; transition: none !important; }
