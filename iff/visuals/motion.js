@@ -10,11 +10,15 @@ const pauseButton=document.createElement('button');
 pauseButton.type='button';
 pauseButton.textContent='재생 일시정지';
 pauseButton.setAttribute('aria-pressed','false');
+const finishButton=document.createElement('button');
+finishButton.type='button';
+finishButton.textContent='최종 상태 보기';
 
 function syncPlayback() {
  const suspended=paused||!visible||document.hidden;
  root.classList.toggle('playback-suspended',suspended);
- pauseButton.hidden=reduced.matches;
+ pauseButton.hidden=reduced.matches||root.classList.contains('playback-final');
+ finishButton.hidden=reduced.matches;
  if(suspended||elapsed>=duration||reduced.matches) {
   cancelAnimationFrame(animation);
   animation=0;
@@ -39,8 +43,15 @@ function replay() {
  animation=0;
  previous=null;
  elapsed=reduced.matches?duration:0;
+ root.classList.remove('playback-final');
  setPaused(false);
  draw(elapsed/duration);
+ syncPlayback();
+}
+function showFinalState() {
+ elapsed=duration;
+ root.classList.add('playback-final');
+ draw(1);
  syncPlayback();
 }
 new IntersectionObserver(([entry])=>{
@@ -112,8 +123,9 @@ if(replayButton) {
  const actions=document.createElement('div');
  actions.className='replay-actions';
  replayButton.replaceWith(actions);
- actions.append(pauseButton,replayButton);
+ actions.append(pauseButton,finishButton,replayButton);
  replayButton.addEventListener('click',replay);
+ finishButton.addEventListener('click',showFinalState);
  pauseButton.addEventListener('click',()=>{
   setPaused(!paused);
   syncPlayback();
