@@ -150,22 +150,6 @@ def test_query_app_calls_only_on_click():
         assert interpret.call_count == 1 and app.session_state.brief_session.attempts == 1
 
 
-@pytest.fixture
-def query_panel() -> AppTest:
-    return AppTest.from_string('''
-import streamlit as st
-from iff.events import Event
-from iff.operator_query_panel import render_operator_query
-
-st.checkbox("Unrelated control", key="unrelated")
-render_operator_query([Event(
-    ts_ns=1, interrogator_id="fixture", bearing_deg=200., range_m=1.,
-    component="C1", unit_id="00000001", epoch=1, nonce_hex="00",
-    rtt_ns=None, decision="REJECT", reject_stage="FORMAT", scenario="fixture",
-)], [])
-''').run()
-
-
 def assert_query_failure(app: AppTest, category: str) -> None:
     assert not app.exception
     assert len(app.info) == 1 and category in app.info[0].value
