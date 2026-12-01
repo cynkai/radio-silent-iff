@@ -6,7 +6,7 @@ from pydantic import ValidationError
 from streamlit.testing.v1 import AppTest
 
 from iff import detect, scenarios
-from iff.briefing import event_id
+from iff.briefing import BriefUnavailable, event_id
 from iff.briefing_session import BriefLimitReached, BriefSession
 from iff.events import to_dicts
 from iff.operator_query import (AnswerSentence, EXAMPLE_QUESTIONS, build_answer,
@@ -39,9 +39,43 @@ def test_mocked_filter_conversion():
     with patch("iff.operator_query._setting", return_value="test"), patch("iff.operator_query.OpenAI") as sdk:
         create = sdk.return_value.__enter__.return_value.chat.completions.create
         create.return_value = response
-        result = interpret_question(EXAMPLE_QUESTIONS[0])
+        result = interpret_question(" \t\u2003summarize  these\nrecords\u3000\n")
     assert result.bearing_min == 190
     assert create.call_args.kwargs["response_format"]["json_schema"]["strict"]
+    assert create.call_args.kwargs["messages"][-1]["content"] == "summarize  these\nrecords"
+
+
+@pytest.mark.parametrize("question", ["", " \t\n", "\u00a0\u2003\u3000"])
+@pytest.mark.parametrize("api_key", ["", "test-only"])
+def test_blank_question_rejected_before_session_or_sdk(question: str, api_key: str) -> None:
+    session = BriefSession(attempts=5, query_results={"existing": "cached"})
+    with (patch("iff.operator_query._setting", return_value=api_key),
+          patch.object(BriefSession, "request_query") as request,
+          patch("iff.operator_query.OpenAI") as sdk):
+        with pytest.raises(BriefUnavailable):
+            request_answer(session, question, [], [])
+    request.assert_not_called()
+    sdk.assert_not_called()
+    assert session.attempts == 5 and session.query_results == {"existing": "cached"}
+
+
+@pytest.mark.parametrize("question", ["", " \t\n", "\u00a0\u2003\u3000"])
+def test_blank_interpret_question_rejected_before_sdk(question: str) -> None:
+    with patch("iff.operator_query._setting", return_value="test-only"), patch("iff.operator_query.OpenAI") as sdk:
+        with pytest.raises(BriefUnavailable):
+            interpret_question(question)
+    sdk.assert_not_called()
+
+
+def test_outer_whitespace_reuses_canonical_question_cache() -> None:
+    session = BriefSession()
+    canonical = "summarize  these\nrecords"
+    with (patch("iff.operator_query._setting", return_value="test-only"),
+          patch("iff.operator_query.interpret_question", return_value=empty_filter()) as interpret):
+        first = request_answer(session, f" \t\u2003{canonical}\u3000\n", [], [])
+        assert request_answer(session, canonical, [], []) == first
+    interpret.assert_called_once_with(canonical)
+    assert session.attempts == 1 and len(session.query_results) == 1
 
 
 def test_citation_must_exist_and_stay_inside_filter(logs):
@@ -107,3 +141,9 @@ def test_query_app_calls_only_on_click():
         app.button(key="operator_query_submit").click().run()
         assert interpret.call_count == 1
         assert app.session_state.brief_session.attempts == 1
+        app.text_input(key="operator_question").set_value("\u00a0\u2003\t\n").run()
+        assert app.button(key="operator_query_submit").disabled
+        assert not app.button(key="operator_example_submit").disabled
+        app.button(key="operator_example_submit").click().run()
+        assert not app.exception and app.session_state.operator_answer.offline
+        assert interpret.call_count == 1 and app.session_state.brief_session.attempts == 1

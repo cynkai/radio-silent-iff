@@ -94,7 +94,15 @@ def verify_answer(answer: QueryAnswer, events: Sequence[Event], alerts: Sequence
             for sentence in answer.sentences]
 
 
+def _normalize_question(question: str) -> str:
+    question = question.strip()
+    if not question:
+        raise BriefUnavailable("질문을 입력하세요.")
+    return question
+
+
 def interpret_question(question: str) -> QueryFilter:
+    question = _normalize_question(question)
     key = _setting("OPENAI_API_KEY")
     if not key:
         raise BriefUnavailable("API key unavailable")
@@ -120,6 +128,7 @@ def interpret_question(question: str) -> QueryFilter:
 
 def request_answer(session: BriefSession, question: str, events: Sequence[Event], alerts: Sequence[Alert], *,
                    example: bool = False) -> QueryAnswer:
+    question = _normalize_question(question)
     offline = example or not bool(_setting("OPENAI_API_KEY"))
     context = json.dumps({"kind": "operator_query", "question": question, "offline": offline,
                           "model": _setting("OPENAI_MODEL", "gpt-4o-mini"),
