@@ -25,6 +25,10 @@ def render_briefing(events: Sequence[Event], alerts: Sequence[Alert], *,
         session = st.session_state.brief_session
         context = build_context(events, alerts)
         result = session.lookup(context)
+        st.caption(
+            "새 브리핑을 AI 서비스(기본 OpenAI)에 요청할 때는 이벤트 ID, 기체 ID, 거절 단계와 "
+            "경보 규칙, 심각도, 근거 이벤트 ID를 보냅니다."
+        )
         st.caption(f"세션 외부 요청 {session.attempts}/{SESSION_LIMIT} · 예시와 캐시 조회는 횟수에서 제외")
         if st.button("브리핑 생성", key=f"{key}_generate"):
             try:
