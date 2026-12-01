@@ -176,6 +176,25 @@ def assert_query_failure(app: AppTest, category: str) -> None:
     assert len(app.code) == 0
 
 
+def test_answer_labels_the_submitted_question_as_plain_text(query_panel: AppTest) -> None:
+    question = "초안 **v2**와 `v1`의 차이?"
+    draft = "다음 질문"
+    label = f"조회한 질문 · {question}"
+    with (patch("iff.operator_query._setting", return_value="test-only"),
+          patch("iff.operator_query.interpret_question", return_value=empty_filter()) as interpret):
+        query_panel.text_input(key="operator_question").set_value(question).run()
+        query_panel.button(key="operator_query_submit").click().run()
+        assert label in [item.value for item in query_panel.text]
+
+        query_panel.text_input(key="operator_question").set_value(draft).run()
+        assert label in [item.value for item in query_panel.text]
+        interpret.assert_called_once_with(question)
+
+        query_panel.button(key="operator_query_submit").click().run()
+        labels = [item.value for item in query_panel.text]
+        assert f"조회한 질문 · {draft}" in labels and label not in labels
+
+
 @pytest.mark.usefixtures("isolated_brief_api")
 def test_offline_query_failure_persists_until_example_recovery(query_panel: AppTest) -> None:
     app = query_panel

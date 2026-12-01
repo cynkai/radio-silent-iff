@@ -55,7 +55,7 @@ def render_operator_query(events: Sequence[Event], alerts: Sequence[Alert]) -> N
             answer = examples[0]
             st.caption(f"기본 예시 · {EXAMPLE_QUESTIONS[0]}")
         else:
-            st.caption(st.session_state.operator_answer_question)
+            st.text(f"조회한 질문 · {st.session_state.operator_answer_question}")
         checks = verify_answer(answer, events, alerts)
         st.markdown('<span class="console-badge neutral">LLM 해석 · 판정 무관 · '
                     f'근거 검증 {sum(checks)}/{len(checks)}</span>', unsafe_allow_html=True)
