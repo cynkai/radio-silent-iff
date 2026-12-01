@@ -87,7 +87,11 @@ def _setting(name: str, default: str = "") -> str:
         value = st.secrets.get(name)
     except StreamlitSecretNotFoundError:
         value = None
-    return str(value or os.environ.get(name) or default).strip()
+    if value is None:
+        value = os.environ.get(name)
+    if isinstance(value, str):
+        return value.strip() or default
+    return default
 
 
 def generate_brief(context: str) -> Brief:
