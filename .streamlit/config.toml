@@ -1,5 +1,11 @@
+[browser]
+gatherUsageStats = false
+
 [client]
 toolbarMode = "minimal"
+
+[server]
+showEmailPrompt = false
 
 [theme]
 base = "dark"
