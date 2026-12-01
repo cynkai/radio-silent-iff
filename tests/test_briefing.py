@@ -1,10 +1,12 @@
 import json
 from copy import deepcopy
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 from openai import APIConnectionError
 import httpx
+from streamlit.runtime.secrets import Secrets
 from streamlit.testing.v1 import AppTest
 
 from iff import briefing, detect, scenarios
@@ -186,6 +188,48 @@ def test_missing_secret_uses_environment_and_blank_model_uses_default(monkeypatc
     monkeypatch.setattr(briefing.st, "secrets", {"OPENAI_MODEL": "  "})
     assert briefing._setting("OPENAI_API_KEY") == "host-test-only"
     assert briefing._setting("OPENAI_MODEL", "gpt-4o-mini") == "gpt-4o-mini"
+
+
+def configure_real_secrets(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", " host-test-only ")
+    monkeypatch.setenv("OPENAI_MODEL", "host-model")
+    monkeypatch.setattr(briefing.st, "secrets", Secrets())
+    config = MagicMock()
+    config.get_option.return_value = [str(path)]
+    monkeypatch.setattr("streamlit.runtime.secrets.config", config)
+
+
+@pytest.mark.parametrize(("filename", "contents"), [
+    ("secrets.toml", b'OPENAI_API_KEY = "unterminated'),
+    ("secrets.toml", b"\xff"),
+    ("secrets.txt", b""),
+    ("secrets.toml", None),
+], ids=["broken-toml", "invalid-utf8", "invalid-path", "directory-as-toml"])
+def test_invalid_real_secrets_keep_both_features_offline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, filename: str, contents: bytes | None,
+) -> None:
+    path = tmp_path / filename
+    if contents is None:
+        path.mkdir()
+    else:
+        path.write_bytes(contents)
+    configure_real_secrets(path, monkeypatch)
+    session = BriefSession()
+    with patch("iff.briefing.OpenAI") as brief_sdk, patch("iff.operator_query.OpenAI") as query_sdk:
+        result = session.request(build_context([], []))
+        answer = request_answer(session, EXAMPLE_QUESTIONS[0], [], [])
+    assert result.cached_example and answer.offline
+    assert session.attempts == 0
+    assert briefing._setting("OPENAI_API_KEY") == ""
+    assert briefing._setting("OPENAI_MODEL", "gpt-4o-mini") == "gpt-4o-mini"
+    brief_sdk.assert_not_called()
+    query_sdk.assert_not_called()
+
+
+def test_missing_real_secrets_use_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    configure_real_secrets(tmp_path / "missing.toml", monkeypatch)
+    assert briefing._setting("OPENAI_API_KEY") == "host-test-only"
+    assert briefing._setting("OPENAI_MODEL", "gpt-4o-mini") == "host-model"
 
 
 @pytest.mark.parametrize("failure", [
