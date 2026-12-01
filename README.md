@@ -285,6 +285,9 @@ python3 scripts/make_sample_brief.py
 python3 -m pytest -q
 ```
 
+GitHub Actions는 `main` 대상 PR과 `main` 푸시마다 키 우선순위와 오프라인 처리를 검사합니다.
+로컬에서도 실제 키 없이 `python3 -m pytest -q tests/test_openai_settings.py`로 같은 검사를 실행할 수 있습니다.
+
 ## 근거 검증형 운용자 질문
 
 콘솔 아래 **운용자 질문 → 질문 조회**를 누를 때만 LLM을 호출합니다.
