@@ -85,8 +85,13 @@ def build_context(events: Sequence[Event], alerts: Sequence[Alert]) -> str:
 def _setting(name: str, default: str = "") -> str:
     try:
         value = st.secrets.get(name)
-    except StreamlitSecretNotFoundError:
+    except StreamlitSecretNotFoundError as error:
+        # Streamlit also uses this exception for malformed TOML and invalid secret mounts.
+        if error.error_id != "no-secrets-found":
+            return default
         value = None
+    except (OSError, UnicodeDecodeError):
+        return default
     if value is None:
         value = os.environ.get(name)
     if isinstance(value, str):

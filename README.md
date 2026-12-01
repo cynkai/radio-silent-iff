@@ -252,8 +252,9 @@ OPENAI_API_KEY = "YOUR_API_KEY"
 OPENAI_MODEL = "gpt-4o-mini"
 ```
 
-Secrets에 항목이 없으면 같은 이름의 환경변수를 읽습니다. 호스트에 API 키가 있어도
-이 앱에서 OpenAI 호출을 끄려면 Secrets에 `OPENAI_API_KEY = ""`를 지정하세요.
+Secrets 파일이 없거나 정상적으로 읽은 설정에 해당 항목이 없으면 같은 이름의 환경변수를 사용합니다.
+설정 파일을 읽을 수 없거나 TOML 문법이 잘못되면 OpenAI 호출을 중단합니다. 오프라인 예시는 계속 볼 수 있습니다.
+호스트에 설정된 API 키를 이 앱에서만 끄려면 Secrets에 `OPENAI_API_KEY = ""`를 지정하세요.
 빈 키와 문자열이 아닌 키는 브리핑과 질문 조회 모두에서 오프라인으로 처리합니다.
 모델 설정을 찾을 수 없거나 선택된 값이 비어 있으면 기본값 `gpt-4o-mini`를 사용합니다.
 키와 `.env` 파일은 gitignore 대상입니다. 키는 캐시 인자나 로그에 기록하지 않습니다.
