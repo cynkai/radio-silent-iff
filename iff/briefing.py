@@ -94,14 +94,14 @@ def _setting(name: str, default: str = "") -> str:
     return default
 
 
-def generate_brief(context: str) -> Brief:
+def generate_brief(context: str, *, model: str | None = None) -> Brief:
     """Call the configured OpenAI model; never feed output into identification."""
     key = _setting("OPENAI_API_KEY")
     if not key:
         raise BriefUnavailable("OPENAI_API_KEY is not configured")
     with OpenAI(api_key=key, timeout=20.0, max_retries=0) as client:
         response = client.chat.completions.create(
-            model=_setting("OPENAI_MODEL", "gpt-4o-mini"),
+            model=model or _setting("OPENAI_MODEL", "gpt-4o-mini"),
             messages=[
                 {"role": "system", "content": (
                     "한국어로 IFF 경보를 간결히 해석하라. LLM은 판정에 관여하지 않는다. "
@@ -149,14 +149,25 @@ def _cached_brief(
     if _reserve_attempt is not None:
         _reserve_attempt()
     try:
-        return BriefResult(generate_brief(_context), False)
+        return BriefResult(generate_brief(_context, model=model), False)
     except (OpenAIError, BriefUnavailable, ValidationError):
         return BriefResult(Brief.model_validate_json(SAMPLE_PATH.read_text(encoding="utf-8")), True)
 
 
+class BriefRequest:
+    """Use the same model for the session lookup, shared cache and API call."""
+
+    def __init__(self, context: str) -> None:
+        self.context: Final = context
+        model = _setting("OPENAI_MODEL", "gpt-4o-mini") if _setting("OPENAI_API_KEY") else None
+        self.cache_key: Final = (hashlib.sha256(context.encode()).hexdigest(), model)
+
+    def fetch(self, reserve_attempt: Callable[[], None] | None = None) -> BriefResult:
+        context_hash, model = self.cache_key
+        if model is None:
+            return BriefResult(Brief.model_validate_json(SAMPLE_PATH.read_text(encoding="utf-8")), True)
+        return _cached_brief(context_hash, model, self.context, reserve_attempt)
+
+
 def get_brief(context: str, *, reserve_attempt: Callable[[], None] | None = None) -> BriefResult:
-    """No-key mode cannot accidentally reuse another session's live response."""
-    if not _setting("OPENAI_API_KEY"):
-        return BriefResult(Brief.model_validate_json(SAMPLE_PATH.read_text(encoding="utf-8")), True)
-    return _cached_brief(hashlib.sha256(context.encode()).hexdigest(),
-                         _setting("OPENAI_MODEL", "gpt-4o-mini"), context, reserve_attempt)
+    return BriefRequest(context).fetch(reserve_attempt)
