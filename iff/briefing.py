@@ -3,7 +3,7 @@ import hashlib
 import json
 import os
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -142,17 +142,21 @@ def verify_brief(brief: Brief, events: Sequence[Event], alerts: Sequence[Alert])
 
 
 @st.cache_data(show_spinner=False, max_entries=128)
-def _cached_brief(context_hash: str, model: str, _context: str) -> BriefResult:
-    """Cache successful calls and failures by context hash and model, never by key."""
+def _cached_brief(
+    context_hash: str, model: str, _context: str, _reserve_attempt: Callable[[], None] | None,
+) -> BriefResult:
+    """Only the session filling the shared cache entry reserves an attempt."""
+    if _reserve_attempt is not None:
+        _reserve_attempt()
     try:
         return BriefResult(generate_brief(_context), False)
     except (OpenAIError, BriefUnavailable, ValidationError):
         return BriefResult(Brief.model_validate_json(SAMPLE_PATH.read_text(encoding="utf-8")), True)
 
 
-def get_brief(context: str) -> BriefResult:
+def get_brief(context: str, *, reserve_attempt: Callable[[], None] | None = None) -> BriefResult:
     """No-key mode cannot accidentally reuse another session's live response."""
     if not _setting("OPENAI_API_KEY"):
         return BriefResult(Brief.model_validate_json(SAMPLE_PATH.read_text(encoding="utf-8")), True)
     return _cached_brief(hashlib.sha256(context.encode()).hexdigest(),
-                         _setting("OPENAI_MODEL", "gpt-4o-mini"), context)
+                         _setting("OPENAI_MODEL", "gpt-4o-mini"), context, reserve_attempt)
