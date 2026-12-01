@@ -4,6 +4,15 @@ __pycache__/
 .pytest_cache/
 .DS_Store
 .omo/
+
+# Local credentials and their backup and swap files
 .streamlit/secrets.toml
+.streamlit/secrets.toml.bak
+.streamlit/secrets.toml.orig
+.streamlit/secrets.toml~
+.streamlit/.secrets.toml.sw?
 .env
 .env.*
+.env~
+..env.sw?
+..env.*.sw?
