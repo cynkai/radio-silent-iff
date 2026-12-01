@@ -22,8 +22,8 @@ def render_operator_query(events: Sequence[Event], alerts: Sequence[Alert]) -> N
         if "brief_session" not in st.session_state:
             st.session_state.brief_session = BriefSession()
         session = st.session_state.brief_session
-        question = st.text_input("질문", value=EXAMPLE_QUESTIONS[0], key="operator_question", max_chars=500)
-        clicked = st.button("질문 조회", key="operator_query_submit", type="primary")
+        question = st.text_input("질문", value=EXAMPLE_QUESTIONS[0], key="operator_question", max_chars=500).strip()
+        clicked = st.button("질문 조회", key="operator_query_submit", type="primary", disabled=not question)
         example = st.selectbox("검증된 캐시 예시 질문", EXAMPLE_QUESTIONS, key="operator_example")
         use_example = st.button("예시 답변 보기", key="operator_example_submit")
         if clicked or use_example:
