@@ -1,7 +1,10 @@
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from streamlit.testing.v1 import AppTest
+
+from iff.operator_query import empty_filter
 
 
 def test_uncaught_exception_hides_details_from_visitors() -> None:
@@ -27,3 +30,61 @@ def test_ai_transfer_notices_precede_request_buttons() -> None:
         before_button = elements[:elements.index(app.button(key=key))]
         captions = [node.value for node in before_button if node.type == "caption"]
         assert any(all(term in caption for term in terms) for caption in captions), key
+
+
+@pytest.mark.usefixtures("isolated_brief_api")
+def test_clear_question_history_preserves_briefing_and_quota(query_panel: AppTest) -> None:
+    app = query_panel
+    question = "private submitted fixture"
+    briefing = app.session_state.brief_session.request("separate briefing fixture")
+    app.checkbox(key="unrelated").check().run()
+    with (patch("iff.operator_query._setting", return_value="test-only"),
+          patch("iff.operator_query.interpret_question", return_value=empty_filter()) as interpret):
+        app.text_input(key="operator_question").set_value(question).run()
+        app.button(key="operator_query_submit").click().run()
+        app.text_input(key="operator_question").set_value("private draft fixture").run()
+        assert app.session_state.operator_answer_question == question
+        assert app.session_state.brief_session.query_results
+
+        app.button(key="operator_query_clear").click().run()
+        app.run()
+        assert not app.exception and app.checkbox(key="unrelated").value
+        assert app.text_input(key="operator_question").value == ""
+        assert "operator_answer" not in app.session_state
+        assert "operator_answer_question" not in app.session_state
+        assert all(question not in item.value for item in app.text)
+        assert not app.code
+        session = app.session_state.brief_session
+        assert not session.query_results and session.attempts == 1
+        assert session.lookup("separate briefing fixture") == briefing
+        interpret.assert_called_once_with(question)
+
+        app.button(key="operator_example_submit").click().run()
+        assert not app.exception and app.session_state.operator_answer.offline
+        assert app.session_state.brief_session.attempts == 1
+        interpret.assert_called_once_with(question)
+
+        app.text_input(key="operator_question").set_value(question).run()
+        app.button(key="operator_query_submit").click().run()
+        assert not app.exception and app.session_state.operator_answer_question == question
+        assert app.session_state.brief_session.attempts == interpret.call_count == 2
+
+
+@pytest.mark.usefixtures("isolated_brief_api")
+def test_clear_question_history_after_error_with_no_events(query_panel: AppTest) -> None:
+    app = query_panel
+    app.text_input(key="operator_question").set_value("private offline draft").run()
+    app.button(key="operator_query_submit").click().run()
+    assert any("오프라인" in item.value for item in app.info)
+    app.session_state["hide_events"] = True
+    app.run()
+    app.button(key="operator_query_clear").click().run()
+    assert any("질문 기록을 지웠습니다" in item.value for item in app.info)
+    app.session_state["hide_events"] = False
+    app.run()
+
+    assert not app.exception
+    assert app.text_input(key="operator_question").value == ""
+    assert not any("이 질문을 조회할 수 없습니다" in item.value for item in app.info)
+    assert not app.session_state.brief_session.query_results
+    assert app.session_state.brief_session.attempts == 0

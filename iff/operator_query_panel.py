@@ -12,21 +12,38 @@ from .operator_query import EXAMPLE_QUESTIONS, OfflineQuestionUnavailable, reque
 from .rule_engine import Alert
 
 
+def _clear_question_history() -> None:
+    st.session_state.operator_question = ""
+    st.session_state.operator_example = EXAMPLE_QUESTIONS[0]
+    st.session_state.pop("operator_answer", None)
+    st.session_state.pop("operator_answer_question", None)
+    st.session_state.brief_session.query_results.clear()
+    st.session_state.operator_query_notice = "이 세션의 질문 기록을 지웠습니다."
+
+
 def render_operator_query(events: Sequence[Event], alerts: Sequence[Alert]) -> None:
     with st.container(border=True, key="operator_query"):
         st.subheader("운용자 질문")
         st.caption("LLM은 조회 필터만 해석합니다. 답변은 조회된 로그를 코드로 구성하고 문장별 근거를 검증합니다.")
-        if not events:
-            st.caption("조회할 이벤트가 없습니다. 공격 재생을 진행하세요.")
-            return
         if "brief_session" not in st.session_state:
             st.session_state.brief_session = BriefSession()
         session = st.session_state.brief_session
+        cleared = st.button(
+            "이 세션의 질문 기록 지우기", key="operator_query_clear", type="tertiary", on_click=_clear_question_history,
+            help="이 앱 세션의 입력 중인 질문, 이전 질문·답변과 질문 캐시를 지웁니다.",
+        )
+        if not events:
+            if cleared:
+                st.info(st.session_state.operator_query_notice)
+            st.caption("조회할 이벤트가 없습니다. 공격 재생을 진행하세요.")
+            return
         st.caption(
             "‘질문 조회’에서 외부 요청이 필요하면 입력한 질문을 AI 서비스(기본 OpenAI)로 보냅니다. "
             "‘예시 답변 보기’는 앱 안에서 처리합니다."
         )
-        question = st.text_input("질문", value=EXAMPLE_QUESTIONS[0], key="operator_question", max_chars=500).strip()
+        initial_question = "" if st.session_state.get("operator_query_notice") else EXAMPLE_QUESTIONS[0]
+        st.session_state.setdefault("operator_question", initial_question)
+        question = st.text_input("질문", key="operator_question", max_chars=500).strip()
         clicked = st.button("질문 조회", key="operator_query_submit", type="primary", disabled=not question)
         example = st.selectbox("검증된 캐시 예시 질문", EXAMPLE_QUESTIONS, key="operator_example")
         use_example = st.button("예시 답변 보기", key="operator_example_submit")
