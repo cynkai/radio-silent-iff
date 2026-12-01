@@ -2,6 +2,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+from openai import OpenAIError
 from pydantic import ValidationError
 from streamlit.testing.v1 import AppTest
 
@@ -147,3 +148,75 @@ def test_query_app_calls_only_on_click():
         app.button(key="operator_example_submit").click().run()
         assert not app.exception and app.session_state.operator_answer.offline
         assert interpret.call_count == 1 and app.session_state.brief_session.attempts == 1
+
+
+@pytest.fixture
+def query_panel() -> AppTest:
+    return AppTest.from_string('''
+import streamlit as st
+from iff.events import Event
+from iff.operator_query_panel import render_operator_query
+
+st.checkbox("Unrelated control", key="unrelated")
+render_operator_query([Event(
+    ts_ns=1, interrogator_id="fixture", bearing_deg=200., range_m=1.,
+    component="C1", unit_id="00000001", epoch=1, nonce_hex="00",
+    rtt_ns=None, decision="REJECT", reject_stage="FORMAT", scenario="fixture",
+)], [])
+''').run()
+
+
+def assert_query_failure(app: AppTest, category: str) -> None:
+    assert not app.exception
+    assert len(app.info) == 1 and category in app.info[0].value
+    assert all("RAW_PROVIDER_SENTINEL" not in item.value
+               for group in (app.info, app.caption, app.markdown, app.code) for item in group)
+    assert not any("기본 예시" in item.value for item in app.caption)
+    assert not any("brief-finding" in item.value for item in app.markdown)
+    assert len(app.code) == 0
+
+
+@pytest.mark.usefixtures("isolated_brief_api")
+def test_offline_query_failure_persists_until_example_recovery(query_panel: AppTest) -> None:
+    app = query_panel
+    app.button(key="operator_example_submit").click().run()
+    assert any("brief-finding" in item.value for item in app.markdown)
+    app.text_input(key="operator_question").set_value("새로운 임의 질문").run()
+    with patch("iff.operator_query.OpenAI") as sdk:
+        app.button(key="operator_query_submit").click().run()
+        assert_query_failure(app, "오프라인")
+        app.checkbox(key="unrelated").check().run()
+        assert_query_failure(app, "오프라인")
+        app.button(key="operator_example_submit").click().run()
+    assert not app.exception and len(app.info) == 0
+    assert any("brief-finding" in item.value for item in app.markdown)
+    assert len(app.code) == 1 and app.session_state.brief_session.attempts == 0
+    sdk.assert_not_called()
+
+
+@pytest.mark.usefixtures("isolated_brief_api")
+def test_query_quota_notice_does_not_call_provider(query_panel: AppTest) -> None:
+    app = query_panel
+    app.session_state.brief_session.attempts = 5
+    with patch("iff.operator_query._setting", return_value="test-only"), patch("iff.operator_query.OpenAI") as sdk:
+        app.button(key="operator_query_submit").click().run()
+    assert_query_failure(app, "외부 요청 5회")
+    assert app.session_state.brief_session.attempts == 5
+    sdk.assert_not_called()
+
+
+@pytest.mark.usefixtures("isolated_brief_api")
+@pytest.mark.parametrize(("error", "category"), [
+    (OpenAIError("RAW_PROVIDER_SENTINEL"), "OpenAI 요청에 실패"),
+    (BriefUnavailable("RAW_PROVIDER_SENTINEL"), "응답을 조회 조건으로"),
+    (ValidationError.from_exception_data("RAW_PROVIDER_SENTINEL", []), "응답을 조회 조건으로"),
+], ids=["provider", "incomplete", "invalid"])
+def test_query_provider_failure_notice(
+    query_panel: AppTest, error: OpenAIError | BriefUnavailable | ValidationError, category: str,
+) -> None:
+    with (patch("iff.operator_query._setting", return_value="test-only"),
+          patch("iff.operator_query.interpret_question", side_effect=error) as interpret):
+        query_panel.button(key="operator_query_submit").click().run()
+    assert_query_failure(query_panel, category)
+    assert query_panel.session_state.brief_session.attempts == 1
+    interpret.assert_called_once()
