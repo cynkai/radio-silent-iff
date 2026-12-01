@@ -9,7 +9,9 @@ from streamlit.testing.v1 import AppTest
 
 from iff import briefing, detect, scenarios
 from iff.briefing import Brief, Finding, build_context, event_id, generate_brief, get_brief, verify_brief
+from iff.briefing_session import BriefSession
 from iff.events import to_dicts
+from iff.operator_query import EXAMPLE_QUESTIONS, request_answer
 
 
 @pytest.fixture
@@ -94,6 +96,27 @@ def test_secrets_override_environment_and_default_model(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "env-test-only")
     monkeypatch.setattr(briefing.st, "secrets", {"OPENAI_API_KEY": "secrets-test-only"})
     assert briefing._setting("OPENAI_API_KEY") == "secrets-test-only"
+    assert briefing._setting("OPENAI_MODEL", "gpt-4o-mini") == "gpt-4o-mini"
+
+
+@pytest.mark.parametrize("disabled_key", ["", "   ", False, True, 123])
+def test_explicit_disabled_or_invalid_secret_keeps_both_features_offline(
+    monkeypatch: pytest.MonkeyPatch, disabled_key: str | bool | int,
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "host-test-only")
+    monkeypatch.setattr(briefing.st, "secrets", {"OPENAI_API_KEY": disabled_key})
+    with patch("iff.briefing.OpenAI") as brief_sdk, patch("iff.operator_query.OpenAI") as query_sdk:
+        assert get_brief(build_context([], [])).cached_example
+        assert request_answer(BriefSession(), EXAMPLE_QUESTIONS[0], [], []).offline
+        brief_sdk.assert_not_called()
+        query_sdk.assert_not_called()
+
+
+def test_missing_secret_uses_environment_and_blank_model_uses_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", " host-test-only ")
+    monkeypatch.setenv("OPENAI_MODEL", "host-model")
+    monkeypatch.setattr(briefing.st, "secrets", {"OPENAI_MODEL": "  "})
+    assert briefing._setting("OPENAI_API_KEY") == "host-test-only"
     assert briefing._setting("OPENAI_MODEL", "gpt-4o-mini") == "gpt-4o-mini"
 
 
