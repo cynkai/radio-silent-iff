@@ -40,7 +40,6 @@ class BriefSession:
         key = sha256(context.encode()).hexdigest()
         if key in self.results:
             return self.results[key]
-        self.reserve()
-        result = get_brief(context)
+        result = get_brief(context, reserve_attempt=self.reserve)
         self.results[key] = result
         return result

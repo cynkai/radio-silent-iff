@@ -4,7 +4,7 @@ from html import escape
 import streamlit as st
 
 from .briefing import Brief, BriefResult, SAMPLE_PATH, build_context, event_id, verify_brief
-from .briefing_session import BriefSession, SESSION_LIMIT
+from .briefing_session import BriefLimitReached, BriefSession, SESSION_LIMIT
 from .events import Event
 from .rule_engine import Alert
 
@@ -25,12 +25,17 @@ def render_briefing(events: Sequence[Event], alerts: Sequence[Alert], *,
         session = st.session_state.brief_session
         context = build_context(events, alerts)
         result = session.lookup(context)
-        st.caption(f"세션 생성 요청 {session.attempts}/{SESSION_LIMIT} · 동일 컨텍스트는 캐시 재사용")
-        if st.button("브리핑 생성", key=f"{key}_generate",
-                     disabled=result is None and session.attempts >= SESSION_LIMIT):
-            with st.spinner("경보 해석 중…"):
-                result = session.request(context)
-            st.rerun()
+        st.caption(f"세션 외부 요청 {session.attempts}/{SESSION_LIMIT} · 예시와 캐시 조회는 횟수에서 제외")
+        if st.button("브리핑 생성", key=f"{key}_generate"):
+            try:
+                with st.spinner("경보 해석 중…"):
+                    session.request(context)
+            except BriefLimitReached:
+                st.info(f"세션의 외부 요청 {SESSION_LIMIT}회를 모두 사용했습니다. 캐시된 브리핑은 계속 볼 수 있습니다.")
+                if not show_example:
+                    return
+            else:
+                st.rerun()
         if result is None:
             if not show_example:
                 st.caption("브리핑 생성 버튼을 누르면 현재 결과를 해석합니다.")

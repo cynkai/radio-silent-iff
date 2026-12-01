@@ -9,25 +9,18 @@ from streamlit.testing.v1 import AppTest
 
 from iff import briefing, detect, scenarios
 from iff.briefing import Brief, Finding, build_context, event_id, generate_brief, get_brief, verify_brief
-from iff.briefing_session import BriefSession
+from iff.briefing_session import BriefSession, SESSION_LIMIT
 from iff.events import to_dicts
 from iff.operator_query import EXAMPLE_QUESTIONS, request_answer
+
+
+pytestmark = pytest.mark.usefixtures("isolated_brief_api")
 
 
 @pytest.fixture
 def logs():
     events = scenarios.run_all(seed=42, include_grace=True, include_rogue=True)["S3"]["events"]
     return events, detect.run_rules(to_dicts(events))
-
-
-@pytest.fixture(autouse=True)
-def isolated_api(monkeypatch):
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    monkeypatch.delenv("OPENAI_MODEL", raising=False)
-    monkeypatch.setattr(briefing.st, "secrets", {})
-    briefing._cached_brief.clear()
-    yield
-    briefing._cached_brief.clear()
 
 
 def valid_brief(events, alerts):
@@ -78,6 +71,33 @@ def test_no_key_uses_sample_without_network(logs):
     assert result.cached_example
     assert result.brief == Brief.model_validate_json(briefing.SAMPLE_PATH.read_text())
     sdk.assert_not_called()
+
+
+@pytest.mark.parametrize("attempts", [0, SESSION_LIMIT])
+def test_offline_briefs_across_six_contexts_are_free(attempts: int) -> None:
+    session = BriefSession(attempts=attempts)
+    sample = Brief.model_validate_json(briefing.SAMPLE_PATH.read_text())
+    with patch("iff.briefing.OpenAI") as sdk:
+        results = [session.request(str(index)) for index in range(6) for _ in range(2)]
+    assert all(result.cached_example and result.brief == sample for result in results)
+    assert session.attempts == attempts
+    sdk.assert_not_called()
+
+
+@pytest.mark.parametrize("reader_attempts", [0, SESSION_LIMIT])
+def test_process_cached_brief_only_charges_generating_session(
+    logs, monkeypatch: pytest.MonkeyPatch, reader_attempts: int,
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    generator = BriefSession()
+    reader = BriefSession(attempts=reader_attempts)
+    context = build_context(*logs)
+    with patch("iff.briefing.generate_brief", return_value=valid_brief(*logs)) as generate:
+        expected = generator.request(context)
+        actual = reader.request(context)
+    assert actual == expected and not actual.cached_example
+    assert (generator.attempts, reader.attempts) == (1, reader_attempts)
+    generate.assert_called_once()
 
 
 def test_malformed_model_json_uses_sample(logs, monkeypatch):

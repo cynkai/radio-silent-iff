@@ -70,10 +70,12 @@ def test_all_filter_dimensions_and_wrapping(logs):
     assert select_events(empty_filter(rule="R3"), events, alerts)
 
 
-def test_shared_quota_and_cache(logs):
+@pytest.mark.usefixtures("isolated_brief_api")
+def test_shared_quota_and_cache(logs, monkeypatch: pytest.MonkeyPatch):
     events, alerts = logs
     session = BriefSession(attempts=4)
-    with patch("iff.operator_query._setting", return_value="test"), patch("iff.operator_query.interpret_question", return_value=empty_filter()) as interpret:
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    with patch("iff.briefing.generate_brief") as generate, patch("iff.operator_query.interpret_question", return_value=empty_filter()) as interpret:
         first = request_answer(session, "first", events, alerts)
         assert request_answer(session, "first", events, alerts) == first
         assert session.attempts == 5 and interpret.call_count == 1
@@ -81,6 +83,8 @@ def test_shared_quota_and_cache(logs):
             session.request("uncached briefing")
         with pytest.raises(BriefLimitReached):
             request_answer(session, "second", events, alerts)
+        generate.assert_not_called()
+        assert interpret.call_count == 1 and session.attempts == 5
 
 
 def test_offline_examples_derive_current_logs_without_network(logs):

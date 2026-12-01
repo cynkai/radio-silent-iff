@@ -4,19 +4,21 @@ from unittest.mock import patch
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from iff.briefing import Brief, BriefResult
+from iff.briefing import Brief, BriefResult, BriefUnavailable
 from iff.briefing_session import BriefLimitReached, BriefSession, SESSION_LIMIT
 from iff.sandbox import Attack
 from visual_selectors import motion_data
 
 
 ROOT = Path(__file__).resolve().parents[1]
+pytestmark = pytest.mark.usefixtures("isolated_brief_api")
 
 
-def test_session_cache_and_budget_limit():
+def test_session_cache_and_budget_limit(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
     session = BriefSession()
     result = BriefResult(Brief(summary="", findings=[], recommendations=[]), False)
-    with patch("iff.briefing_session.get_brief", return_value=result) as generate:
+    with patch("iff.briefing.generate_brief", return_value=result.brief) as generate:
         for _ in range(8):
             assert session.request("same") == result
         for index in range(SESSION_LIMIT - 1):
@@ -24,24 +26,31 @@ def test_session_cache_and_budget_limit():
         with pytest.raises(BriefLimitReached):
             session.request("over budget")
     assert generate.call_count == SESSION_LIMIT
+    assert session.attempts == SESSION_LIMIT
     assert session.request("same") == result
 
 
-def test_failed_brief_attempts_also_exhaust_session_budget():
+def test_failed_brief_attempts_also_exhaust_session_budget(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
     session = BriefSession()
-    with patch("iff.briefing_session.get_brief", side_effect=ConnectionError) as generate:
-        for index in range(SESSION_LIMIT):
-            with pytest.raises(ConnectionError):
-                session.request(str(index))
+    reader = BriefSession(attempts=SESSION_LIMIT)
+    with patch("iff.briefing.generate_brief", side_effect=BriefUnavailable("refused")) as generate:
+        results = [session.request(str(index)) for index in range(SESSION_LIMIT)]
+        same_session = session.request("0")
+        other_session = reader.request("0")
         with pytest.raises(BriefLimitReached):
             session.request("retry")
     assert generate.call_count == SESSION_LIMIT
+    assert all(result.cached_example for result in results)
+    assert same_session == other_session == results[0]
+    assert (session.attempts, reader.attempts) == (SESSION_LIMIT, SESSION_LIMIT)
 
 
-def test_dashboard_calls_llm_only_after_explicit_button():
+def test_dashboard_calls_llm_only_after_explicit_button(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
     result = BriefResult(Brief(summary="", findings=[], recommendations=[]), False)
-    with patch("iff.briefing_session.get_brief", return_value=result) as generate:
-        app = AppTest.from_file(str(ROOT / "app.py")).run(timeout=20)
+    with patch("iff.briefing.generate_brief", return_value=result.brief) as generate:
+        app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=20).run()
         app.radio[0].set_value("공격 실험").run()
         app.button(key="FormSubmitter:sandbox_form-공격 실행").click().run()
         assert not app.exception
@@ -51,6 +60,43 @@ def test_dashboard_calls_llm_only_after_explicit_button():
         assert generate.call_count == 1
         app.button(key="sandbox_brief_generate").click().run()
         assert generate.call_count == 1
+        app.session_state.brief_session = BriefSession(attempts=SESSION_LIMIT)
+        app.run()
+        assert not app.button(key="sandbox_brief_generate").disabled
+        app.button(key="sandbox_brief_generate").click().run()
+        assert not app.exception
+        assert generate.call_count == 1
+        assert app.session_state.brief_session.attempts == SESSION_LIMIT
+        assert list(app.session_state.brief_session.results.values()) == [result]
+
+
+def test_dashboard_at_cap_allows_sample_click() -> None:
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=20)
+    app.session_state.brief_session = BriefSession(attempts=SESSION_LIMIT)
+    app.run(timeout=20)
+    assert not app.button(key="situation_briefing_generate").disabled
+    with patch("iff.briefing.OpenAI") as sdk:
+        app.button(key="situation_briefing_generate").click().run(timeout=20)
+    assert not app.exception
+    session = app.session_state.brief_session
+    assert session.attempts == SESSION_LIMIT
+    assert len(session.results) == 1
+    assert next(iter(session.results.values())).cached_example
+    sdk.assert_not_called()
+
+
+def test_dashboard_at_cap_reports_cold_live_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=20)
+    app.session_state.brief_session = BriefSession(attempts=SESSION_LIMIT)
+    app.run(timeout=20)
+    assert not app.button(key="situation_briefing_generate").disabled
+    with patch("iff.briefing.generate_brief") as generate:
+        app.button(key="situation_briefing_generate").click().run(timeout=20)
+    assert not app.exception
+    assert any("외부 요청 5회를 모두 사용했습니다" in notice.value for notice in app.info)
+    assert app.session_state.brief_session.attempts == SESSION_LIMIT
+    generate.assert_not_called()
 
 
 def test_sandbox_controls_and_traffic_render_engine_results():
