@@ -115,9 +115,10 @@ LLM 경로는 판정 엔진으로 되돌아가지 않습니다. 스키마 검증
 python3 -m pip install -r requirements.txt
 python3 -m pytest -q
 python3 scripts/run_all.py --seed 42
-python3 -m streamlit run app.py
+python3 -m streamlit run app.py --server.address=127.0.0.1
 ```
 
+위 명령은 이 컴퓨터에서만 접속할 수 있도록 대시보드를 엽니다. 브라우저에서 터미널에 표시된 주소(기본값 `http://127.0.0.1:8501`)로 접속하세요.
 저장소 루트에서 대시보드를 실행하면 기본 설정에 따라 Streamlit 사용 통계 수집이 꺼지고, 첫 실행 시 이메일 입력 안내를 건너뜁니다.
 처리되지 않은 예외가 발생하면 브라우저에는 일반 오류 안내가 표시됩니다. 예외 원문과 스택 추적은 Streamlit 서버 로그에서 확인할 수 있습니다.
 대시보드의 글꼴은 설치된 IBM Plex 또는 시스템 글꼴을 사용합니다.

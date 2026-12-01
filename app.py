@@ -1,6 +1,6 @@
 """Radio-silent IFF simulation dashboard.
 
-Run: python3 -m streamlit run app.py
+Run locally with `python3 -m streamlit run app.py --server.address=127.0.0.1`.
 """
 import os
 import sys
