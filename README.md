@@ -248,20 +248,20 @@ nonce 캐시는 프로세스 메모리에 있으므로 재시작 시의 영속 �
 `{summary, findings:[{text, evidence_event_ids, rule}], recommendations:[...]}` 응답을 받습니다.
 
 Streamlit Community Cloud의 앱 Settings → Secrets 또는 로컬 `.streamlit/secrets.toml`에 설정하세요.
-아래 키 값은 설명용 자리표시자입니다. 실제 키를 소스나 커밋에 넣지 마세요.
+아래 설정을 그대로 사용하면 오프라인 예시를 볼 수 있습니다. 외부 호출을 사용하려면 Secrets에서 빈 문자열을 실제 API 키로 바꾸세요.
 
 ```toml
-OPENAI_API_KEY = "YOUR_API_KEY"
+OPENAI_API_KEY = ""
 OPENAI_MODEL = "gpt-4o-mini"
 ```
 
 Secrets 파일이 없거나 정상적으로 읽은 설정에 해당 항목이 없으면 같은 이름의 환경변수를 사용합니다.
 설정 파일을 읽을 수 없거나 TOML 문법이 잘못되면 OpenAI 호출을 중단합니다. 오프라인 예시는 계속 볼 수 있습니다.
 호스트에 설정된 API 키를 이 앱에서만 끄려면 Secrets에 `OPENAI_API_KEY = ""`를 지정하세요.
-빈 키와 문자열이 아닌 키는 브리핑과 질문 조회 모두에서 오프라인으로 처리합니다.
+빈 키, 문자열이 아닌 키, 이전 예시 값 `YOUR_API_KEY`는 브리핑과 질문 조회 모두에서 오프라인으로 처리합니다.
 모델 설정을 찾을 수 없거나 선택된 값이 비어 있으면 기본값 `gpt-4o-mini`를 사용합니다.
 Git은 `.streamlit/secrets.toml`과 `.env` 파일, 이들의 일반적인 백업(`.bak`, `.orig`, `~`)과 Vim 스왑 파일을 무시합니다.
-키는 캐시 인자나 로그에 기록하지 않습니다.
+실제 키를 소스나 커밋에 넣지 마세요. 키는 캐시 인자나 로그에 기록하지 않습니다.
 컨텍스트 SHA-256 해시와 모델별 `st.cache_data` 메모리 캐시(최대 128개)를 사용합니다.
 세션에서도 같은 입력의 브리핑을 모델별로 보관합니다. 모델을 바꾸면 해당 모델의 결과를 조회하고,
 API 키를 끄면 로컬 예시를 사용합니다. 이전 모델로 돌아가면 캐시에 남은 결과를 다시 볼 수 있습니다.

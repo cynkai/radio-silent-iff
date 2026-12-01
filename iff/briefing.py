@@ -94,9 +94,12 @@ def _setting(name: str, default: str = "") -> str:
         return default
     if value is None:
         value = os.environ.get(name)
-    if isinstance(value, str):
-        return value.strip() or default
-    return default
+    if not isinstance(value, str):
+        return default
+    value = value.strip()
+    if name == "OPENAI_API_KEY" and value == "YOUR_API_KEY":
+        return ""  # Older README examples used this placeholder.
+    return value or default
 
 
 def generate_brief(context: str, *, model: str | None = None) -> Brief:
