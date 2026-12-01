@@ -22,6 +22,10 @@ def render_operator_query(events: Sequence[Event], alerts: Sequence[Alert]) -> N
         if "brief_session" not in st.session_state:
             st.session_state.brief_session = BriefSession()
         session = st.session_state.brief_session
+        st.caption(
+            "‘질문 조회’에서 외부 요청이 필요하면 입력한 질문을 AI 서비스(기본 OpenAI)로 보냅니다. "
+            "‘예시 답변 보기’는 앱 안에서 처리합니다."
+        )
         question = st.text_input("질문", value=EXAMPLE_QUESTIONS[0], key="operator_question", max_chars=500).strip()
         clicked = st.button("질문 조회", key="operator_query_submit", type="primary", disabled=not question)
         example = st.selectbox("검증된 캐시 예시 질문", EXAMPLE_QUESTIONS, key="operator_example")
