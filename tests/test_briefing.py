@@ -84,6 +84,54 @@ def test_offline_briefs_across_six_contexts_are_free(attempts: int) -> None:
     sdk.assert_not_called()
 
 
+def test_session_cache_tracks_configuration_changes(monkeypatch: pytest.MonkeyPatch) -> None:
+    session = BriefSession()
+    context = "{}"
+    response = MagicMock()
+    response.choices[0].finish_reason = "stop"
+    response.choices[0].message.refusal = None
+    generated_results = []
+
+    with patch("iff.briefing.OpenAI") as sdk:
+        create = sdk.return_value.__enter__.return_value.chat.completions.create
+        create.return_value = response
+        assert session.lookup(context) is None
+        offline = session.request(context)
+        assert offline.cached_example
+        assert session.lookup(context) == offline
+        assert session.attempts == 0
+        sdk.assert_not_called()
+
+        monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+        for attempts, model in enumerate(("model-a", "model-b"), start=1):
+            brief = Brief(summary=model, findings=[], recommendations=[])
+            response.choices[0].message.content = brief.model_dump_json()
+            monkeypatch.setenv("OPENAI_MODEL", model)
+            assert session.lookup(context) is None
+            assert create.call_count == attempts - 1
+            assert session.attempts == attempts - 1
+            generated = session.request(context)
+            generated_results.append(generated)
+            assert not generated.cached_example and generated.brief == brief
+            assert create.call_args.kwargs["model"] == model
+            assert session.lookup(context) == generated
+            assert create.call_count == attempts
+            assert session.attempts == attempts
+
+        monkeypatch.setattr(briefing.st, "secrets", {"OPENAI_API_KEY": ""})
+        assert session.lookup(context) == offline
+        assert session.request(context) == offline
+        assert session.attempts == 2
+        assert sdk.call_count == create.call_count == 2
+
+        monkeypatch.setattr(briefing.st, "secrets", {})
+        monkeypatch.setenv("OPENAI_MODEL", "model-a")
+        assert session.lookup(context) == generated_results[0]
+        assert session.request(context) == generated_results[0]
+        assert session.attempts == 2
+        assert sdk.call_count == create.call_count == 2
+
+
 @pytest.mark.parametrize("reader_attempts", [0, SESSION_LIMIT])
 def test_process_cached_brief_only_charges_generating_session(
     logs, monkeypatch: pytest.MonkeyPatch, reader_attempts: int,

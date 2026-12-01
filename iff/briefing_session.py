@@ -3,7 +3,7 @@ from collections.abc import Callable
 from hashlib import sha256
 from typing import Final
 
-from .briefing import BriefResult, get_brief
+from .briefing import BriefRequest, BriefResult
 
 
 SESSION_LIMIT: Final = 5
@@ -17,7 +17,7 @@ class BriefLimitReached(RuntimeError):
 class BriefSession:
     """Mutable session ledger: reserve each uncached attempt before external I/O."""
     attempts: int = 0
-    results: dict[str, BriefResult] = field(default_factory=dict)
+    results: dict[tuple[str, str | None], BriefResult] = field(default_factory=dict)
     query_results: dict[str, str] = field(default_factory=dict)
 
     def reserve(self) -> None:
@@ -34,12 +34,10 @@ class BriefSession:
         return self.query_results[key]
 
     def lookup(self, context: str) -> BriefResult | None:
-        return self.results.get(sha256(context.encode()).hexdigest())
+        return self.results.get(BriefRequest(context).cache_key)
 
     def request(self, context: str) -> BriefResult:
-        key = sha256(context.encode()).hexdigest()
-        if key in self.results:
-            return self.results[key]
-        result = get_brief(context, reserve_attempt=self.reserve)
-        self.results[key] = result
-        return result
+        request = BriefRequest(context)
+        if request.cache_key not in self.results:
+            self.results[request.cache_key] = request.fetch(self.reserve)
+        return self.results[request.cache_key]
