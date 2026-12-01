@@ -94,6 +94,10 @@ def verify_answer(answer: QueryAnswer, events: Sequence[Event], alerts: Sequence
             for sentence in answer.sentences]
 
 
+class OfflineQuestionUnavailable(BriefUnavailable):
+    """The question needs an external request while operating offline."""
+
+
 def _normalize_question(question: str) -> str:
     question = question.strip()
     if not question:
@@ -105,7 +109,7 @@ def interpret_question(question: str) -> QueryFilter:
     question = _normalize_question(question)
     key = _setting("OPENAI_API_KEY")
     if not key:
-        raise BriefUnavailable("API key unavailable")
+        raise OfflineQuestionUnavailable("API key unavailable")
     with OpenAI(api_key=key, timeout=20, max_retries=0) as client:
         response = client.chat.completions.create(
             model=_setting("OPENAI_MODEL", "gpt-4o-mini"),
@@ -137,7 +141,7 @@ def request_answer(session: BriefSession, question: str, events: Sequence[Event]
     def generate() -> str:
         if offline:
             if question not in EXAMPLE_QUESTIONS:
-                raise BriefUnavailable("키가 없을 때는 아래 예시 질문을 선택하세요.")
+                raise OfflineQuestionUnavailable("오프라인에서는 목록의 예시 질문을 선택하세요.")
             filters = EXAMPLE_FILTERS[EXAMPLE_QUESTIONS.index(question)]
         else:
             filters = interpret_question(question)

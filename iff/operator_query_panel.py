@@ -8,7 +8,7 @@ from pydantic import ValidationError
 from .briefing import BriefUnavailable
 from .briefing_session import BriefLimitReached, BriefSession, SESSION_LIMIT
 from .events import Event
-from .operator_query import EXAMPLE_QUESTIONS, request_answer, verify_answer
+from .operator_query import EXAMPLE_QUESTIONS, OfflineQuestionUnavailable, request_answer, verify_answer
 from .rule_engine import Alert
 
 
@@ -28,15 +28,27 @@ def render_operator_query(events: Sequence[Event], alerts: Sequence[Alert]) -> N
         use_example = st.button("예시 답변 보기", key="operator_example_submit")
         if clicked or use_example:
             requested = example if use_example else question
+            notice = None
             try:
                 with st.spinner("필터 검증 및 로그 조회 중…"):
                     st.session_state.operator_answer = request_answer(session, requested, events, alerts, example=use_example)
                 st.session_state.operator_answer_question = requested
-            except (OpenAIError, ValidationError, BriefUnavailable, BriefLimitReached) as error:
+            except OfflineQuestionUnavailable:
+                notice = "오프라인에서 이 질문을 조회할 수 없습니다. 목록에서 예시 질문을 고른 뒤 ‘예시 답변 보기’를 누르세요."
+            except BriefLimitReached:
+                notice = f"이 세션의 외부 요청 {SESSION_LIMIT}회를 모두 사용했습니다. 캐시된 질문이나 예시 답변은 계속 조회할 수 있습니다."
+            except OpenAIError:
+                notice = "OpenAI 요청에 실패했습니다. ‘예시 답변 보기’로 오프라인 예시를 확인할 수 있습니다."
+            except (BriefUnavailable, ValidationError):
+                notice = "모델 응답을 조회 조건으로 해석할 수 없습니다. 질문을 바꿔 다시 조회하거나 예시 답변을 확인하세요."
+            st.session_state.operator_query_notice = notice
+            if notice:
                 st.session_state.pop("operator_answer", None)
-                st.info("필터를 검증하지 못했거나 호출 한도에 도달했습니다. 예시 질문 또는 기존 캐시를 확인하세요.")
-                st.caption(type(error).__name__)
+                st.session_state.pop("operator_answer_question", None)
         st.caption(f"브리핑과 공유하는 세션 요청 {session.attempts}/{SESSION_LIMIT} · 같은 질문·로그는 캐시 재사용")
+        if notice := st.session_state.get("operator_query_notice"):
+            st.info(notice)
+            return
         answer = st.session_state.get("operator_answer")
         if answer is None:
             examples = [request_answer(session, item, events, alerts, example=True) for item in EXAMPLE_QUESTIONS]
