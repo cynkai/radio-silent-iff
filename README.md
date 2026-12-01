@@ -119,6 +119,7 @@ python3 -m streamlit run app.py
 ```
 
 저장소 루트에서 대시보드를 실행하면 기본 설정에 따라 Streamlit 사용 통계 수집이 꺼지고, 첫 실행 시 이메일 입력 안내를 건너뜁니다.
+처리되지 않은 예외가 발생하면 브라우저에는 일반 오류 안내가 표시됩니다. 예외 원문과 스택 추적은 Streamlit 서버 로그에서 확인할 수 있습니다.
 대시보드의 글꼴은 설치된 IBM Plex 또는 시스템 글꼴을 사용합니다.
 
 한계 분석 자료는 `python3 scripts/sweep_noise.py`로 생성합니다.
@@ -287,8 +288,8 @@ python3 scripts/make_sample_brief.py
 python3 -m pytest -q
 ```
 
-GitHub Actions는 `main` 대상 PR과 `main` 푸시마다 키 우선순위와 오프라인 처리를 검사합니다.
-로컬에서도 실제 키 없이 `python3 -m pytest -q tests/test_openai_settings.py`로 같은 검사를 실행할 수 있습니다.
+GitHub Actions는 `main` 대상 PR과 `main` 푸시마다 키 우선순위, 오프라인 처리, 브라우저 오류 정보 노출 여부를 검사합니다.
+로컬에서도 실제 키 없이 `python3 -m pytest -q tests/test_openai_settings.py tests/test_streamlit_privacy.py`로 같은 검사를 실행할 수 있습니다.
 
 ## 근거 검증형 운용자 질문
 
