@@ -5,7 +5,7 @@ import pytest
 from streamlit.runtime.secrets import Secrets
 
 from iff import briefing
-from iff.briefing import build_context, get_brief
+from iff.briefing import build_context
 from iff.briefing_session import BriefSession
 from iff.operator_query import EXAMPLE_QUESTIONS, request_answer
 
@@ -20,24 +20,31 @@ def test_secrets_override_environment_and_default_model(monkeypatch):
     assert briefing._setting("OPENAI_MODEL", "gpt-4o-mini") == "gpt-4o-mini"
 
 
-@pytest.mark.parametrize("disabled_key", ["", "   ", False, True, 123])
+@pytest.mark.parametrize("disabled_key", ["", "   ", " YOUR_API_KEY ", False, True, 123])
 def test_explicit_disabled_or_invalid_secret_keeps_both_features_offline(
     monkeypatch: pytest.MonkeyPatch, disabled_key: str | bool | int,
 ) -> None:
     monkeypatch.setenv("OPENAI_API_KEY", "host-test-only")
     monkeypatch.setattr(briefing.st, "secrets", {"OPENAI_API_KEY": disabled_key})
+    session = BriefSession()
     with patch("iff.briefing.OpenAI") as brief_sdk, patch("iff.operator_query.OpenAI") as query_sdk:
-        assert get_brief(build_context([], [])).cached_example
-        assert request_answer(BriefSession(), EXAMPLE_QUESTIONS[0], [], []).offline
+        assert session.request(build_context([], [])).cached_example
+        assert request_answer(session, EXAMPLE_QUESTIONS[0], [], []).offline
+        assert session.attempts == 0
         brief_sdk.assert_not_called()
         query_sdk.assert_not_called()
 
 
-def test_missing_secret_uses_environment_and_blank_model_uses_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("OPENAI_API_KEY", " host-test-only ")
+@pytest.mark.parametrize(("env_key", "expected_key"), [
+    (" host-test-only ", "host-test-only"), ("YOUR_API_KEY", ""),
+])
+def test_missing_secret_uses_environment_and_blank_model_uses_default(
+    monkeypatch: pytest.MonkeyPatch, env_key: str, expected_key: str,
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", env_key)
     monkeypatch.setenv("OPENAI_MODEL", "host-model")
     monkeypatch.setattr(briefing.st, "secrets", {"OPENAI_MODEL": "  "})
-    assert briefing._setting("OPENAI_API_KEY") == "host-test-only"
+    assert briefing._setting("OPENAI_API_KEY") == expected_key
     assert briefing._setting("OPENAI_MODEL", "gpt-4o-mini") == "gpt-4o-mini"
 
 
