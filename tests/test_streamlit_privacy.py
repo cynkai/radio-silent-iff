@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import pytest
 from streamlit.testing.v1 import AppTest
+from streamlit.testing.v1.util import patch_config_options
 
 from iff.operator_query import empty_filter
 
@@ -44,8 +45,7 @@ def test_credentials_are_isolated() -> None:
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-@pytest.mark.parametrize("option", ["browser.gatherUsageStats", "server.showEmailPrompt"])
-def test_first_launch_opts_out_of_streamlit_data_collection(option: str, tmp_path: Path) -> None:
+def project_streamlit_option(option: str, profile: Path) -> bool | str:
     env = {key: value for key, value in os.environ.items() if not key.startswith("STREAMLIT_")}
     # Switch profiles after Python has found its installed packages, before Streamlit loads settings.
     probe = (
@@ -55,15 +55,22 @@ def test_first_launch_opts_out_of_streamlit_data_collection(option: str, tmp_pat
         "print(json.dumps(get_option(sys.argv[2])))"
     )
     output = subprocess.check_output(
-        [sys.executable, "-c", probe, str(tmp_path), option],
+        [sys.executable, "-c", probe, str(profile), option],
         cwd=Path(__file__).resolve().parents[1], env=env, text=True, timeout=15,
     )
-    assert json.loads(output) is False
+    return json.loads(output)
 
 
-def test_uncaught_exception_hides_details_from_visitors() -> None:
+@pytest.mark.parametrize("option", ["browser.gatherUsageStats", "server.showEmailPrompt"])
+def test_first_launch_opts_out_of_streamlit_data_collection(option: str, tmp_path: Path) -> None:
+    assert project_streamlit_option(option, tmp_path) is False
+
+
+def test_uncaught_exception_hides_details_from_visitors(tmp_path: Path) -> None:
     marker = "private diagnostic fixture"
-    app = AppTest.from_string(f"raise RuntimeError({marker!r})").run()
+    option = "client.showErrorDetails"
+    with patch_config_options({option: project_streamlit_option(option, tmp_path)}):
+        app = AppTest.from_string(f"raise RuntimeError({marker!r})").run()
 
     (error,) = app.exception
     assert error.message
