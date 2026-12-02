@@ -43,7 +43,7 @@ def render_operator_query(events: Sequence[Event], alerts: Sequence[Alert]) -> N
         )
         initial_question = "" if st.session_state.get("operator_query_notice") else EXAMPLE_QUESTIONS[0]
         st.session_state.setdefault("operator_question", initial_question)
-        question = st.text_input("질문", key="operator_question", max_chars=500).strip()
+        question = st.text_input("질문", key="operator_question", max_chars=500, autocomplete="off").strip()
         clicked = st.button("질문 조회", key="operator_query_submit", type="primary", disabled=not question)
         example = st.selectbox("검증된 캐시 예시 질문", EXAMPLE_QUESTIONS, key="operator_example")
         use_example = st.button("예시 답변 보기", key="operator_example_submit")

@@ -32,6 +32,10 @@ def test_ai_transfer_notices_precede_request_buttons() -> None:
         assert any(all(term in caption for term in terms) for caption in captions), key
 
 
+def test_question_input_requests_no_browser_autocomplete(query_panel: AppTest) -> None:
+    assert query_panel.text_input(key="operator_question").proto.autocomplete == "off"
+
+
 @pytest.mark.usefixtures("isolated_brief_api")
 def test_clear_question_history_preserves_briefing_and_quota(query_panel: AppTest) -> None:
     app = query_panel
