@@ -289,7 +289,7 @@ python3 scripts/make_sample_brief.py
 python3 -m pytest -q
 ```
 
-GitHub Actions는 `main` 대상 PR과 `main` 푸시마다 키 우선순위와 오프라인 처리를 검사합니다. 대시보드에서는 오류 세부 정보 보호, AI 요청 전 전송 안내, 세션 질문 기록 삭제를 확인합니다.
+GitHub Actions는 `main` 대상 PR과 `main` 푸시마다 키 우선순위와 오프라인 처리를 검사합니다. 대시보드에서는 첫 실행의 사용 통계·이메일 안내 설정, 오류 세부 정보 보호, AI 요청 전 전송 안내, 세션 질문 기록 삭제를 확인합니다.
 로컬에서도 실제 키 없이 `python3 -m pytest -q tests/test_openai_settings.py tests/test_streamlit_privacy.py`로 같은 검사를 실행할 수 있습니다.
 
 ## 근거 검증형 운용자 질문
