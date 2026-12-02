@@ -23,6 +23,7 @@ jobs:
           python-version: "3.13"
           cache: pip
       - run: python -m pip install -r requirements.txt
-      - run: python -m pytest -q tests/test_openai_settings.py
+      - name: Check credentials and Git staging
+        run: python -m pytest -q tests/test_openai_settings.py tests/test_credential_gitignore.py
       - name: Check dashboard privacy
         run: python -m pytest -q tests/test_streamlit_privacy.py

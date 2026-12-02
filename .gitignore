@@ -5,14 +5,18 @@ __pycache__/
 .DS_Store
 .omo/
 
-# Local credentials and their backup and swap files
+# Local credentials and their editor backups, swaps, and autosaves
 .streamlit/secrets.toml
 .streamlit/secrets.toml.bak
 .streamlit/secrets.toml.orig
 .streamlit/secrets.toml~
+.streamlit/secrets.toml.~[0-9]*~
+.streamlit/#secrets.toml#
 .streamlit/.secrets.toml.sw?
 .env
 .env.*
 .env~
 ..env.sw?
 ..env.*.sw?
+\#.env#
+\#.env.*#
