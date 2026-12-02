@@ -299,6 +299,7 @@ python3 -m pytest -q
 
 GitHub Actions는 `main` 대상 PR과 `main` 푸시마다 키 우선순위와 오프라인 처리를 검사하고, `git add --all`이 비밀 설정과 편집기 복사본을 제외하는지 확인합니다. 대시보드에서는 첫 실행의 사용 통계·이메일 안내 설정, 오류 세부 정보 보호, AI 요청 전 전송 안내, 세션 질문 기록 삭제를 확인합니다.
 로컬에서도 실제 키 없이 `python3 -m pytest -q tests/test_openai_settings.py tests/test_credential_gitignore.py tests/test_streamlit_privacy.py`로 같은 검사를 실행할 수 있습니다.
+가상환경을 활성화하면 저장소 밖에서도 `pytest -q /path/to/radio-silent-iff/tests`처럼 테스트 경로를 지정해 전체 검사를 실행할 수 있습니다.
 테스트는 개인 Streamlit 비밀 설정과 셸의 `OPENAI_API_KEY`·`OPENAI_MODEL`을 기본적으로 격리합니다. 키 우선순위를 검사할 때는 테스트용 값과 임시 파일을 사용합니다.
 
 ## 근거 검증형 운용자 질문
