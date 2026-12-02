@@ -1,16 +1,21 @@
 from collections.abc import Iterator
 
 import pytest
+import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 from iff import briefing
 
 
-@pytest.fixture
-def isolated_brief_api(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+@pytest.fixture(autouse=True)
+def isolate_local_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_MODEL", raising=False)
-    monkeypatch.setattr(briefing.st, "secrets", {})
+    monkeypatch.setattr(st, "secrets", {})
+
+
+@pytest.fixture
+def isolated_brief_api() -> Iterator[None]:
     briefing._cached_brief.clear()
     yield
     briefing._cached_brief.clear()

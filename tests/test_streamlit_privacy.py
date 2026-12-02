@@ -3,12 +3,45 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from shutil import copyfile
 from unittest.mock import patch
 
 import pytest
 from streamlit.testing.v1 import AppTest
 
 from iff.operator_query import empty_filter
+
+
+def test_default_pytest_session_isolates_contributor_credentials(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    for directory, key in ((home, "HOME_TEST_SECRET"), (tmp_path, "PROJECT_TEST_SECRET")):
+        settings = directory / ".streamlit" / "secrets.toml"
+        settings.parent.mkdir(parents=True)
+        settings.write_text(f'{key} = "private-fixture"\n', encoding="utf-8")
+
+    copyfile(Path(__file__).with_name("conftest.py"), tmp_path / "conftest.py")
+    (tmp_path / "test_probe.py").write_text('''
+import os
+import streamlit as st
+
+def test_credentials_are_isolated() -> None:
+    for key in ("HOME_TEST_SECRET", "PROJECT_TEST_SECRET"):
+        assert st.secrets.get(key) is None
+        assert os.environ[key] == "original-fixture"
+    assert os.getenv("OPENAI_API_KEY") is None
+    assert os.getenv("OPENAI_MODEL") is None
+''', encoding="utf-8")
+    env = {key: os.environ[key] for key in ("PATH", "SYSTEMROOT") if key in os.environ}
+    env.update(
+        HOME=str(home), USERPROFILE=str(home), PYTHONPATH=os.pathsep.join(sys.path),
+        PYTEST_DISABLE_PLUGIN_AUTOLOAD="1", OPENAI_API_KEY="host-fixture", OPENAI_MODEL="host-model",
+        HOME_TEST_SECRET="original-fixture", PROJECT_TEST_SECRET="original-fixture",
+    )
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "test_probe.py"],
+        cwd=tmp_path, env=env, capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 @pytest.mark.parametrize("option", ["browser.gatherUsageStats", "server.showEmailPrompt"])
