@@ -1,3 +1,7 @@
+import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 from unittest.mock import patch
 
@@ -5,6 +9,23 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from iff.operator_query import empty_filter
+
+
+@pytest.mark.parametrize("option", ["browser.gatherUsageStats", "server.showEmailPrompt"])
+def test_first_launch_opts_out_of_streamlit_data_collection(option: str, tmp_path: Path) -> None:
+    env = {key: value for key, value in os.environ.items() if not key.startswith("STREAMLIT_")}
+    # Switch profiles after Python has found its installed packages, before Streamlit loads settings.
+    probe = (
+        "import json, os, sys\n"
+        "os.environ['HOME'] = os.environ['USERPROFILE'] = sys.argv[1]\n"
+        "from streamlit import get_option\n"
+        "print(json.dumps(get_option(sys.argv[2])))"
+    )
+    output = subprocess.check_output(
+        [sys.executable, "-c", probe, str(tmp_path), option],
+        cwd=Path(__file__).resolve().parents[1], env=env, text=True, timeout=15,
+    )
+    assert json.loads(output) is False
 
 
 def test_uncaught_exception_hides_details_from_visitors() -> None:
