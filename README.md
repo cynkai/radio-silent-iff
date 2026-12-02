@@ -260,7 +260,8 @@ Secrets 파일이 없거나 정상적으로 읽은 설정에 해당 항목이 �
 호스트에 설정된 API 키를 이 앱에서만 끄려면 Secrets에 `OPENAI_API_KEY = ""`를 지정하세요.
 빈 키, 문자열이 아닌 키, 이전 예시 값 `YOUR_API_KEY`는 브리핑과 질문 조회 모두에서 오프라인으로 처리합니다.
 모델 설정을 찾을 수 없거나 선택된 값이 비어 있으면 기본값 `gpt-4o-mini`를 사용합니다.
-Git은 `.streamlit/secrets.toml`과 `.env` 파일, 이들의 일반적인 백업(`.bak`, `.orig`, `~`)과 Vim 스왑 파일을 무시합니다.
+Git은 `.streamlit/secrets.toml`, `.env`, `.env.local` 같은 비밀 설정과 그 백업(`.bak`, `.orig`, `~`), Vim 스왑 파일을 무시합니다.
+Emacs가 같은 디렉터리에 만드는 자동 저장 파일(`#.env.local#`)과 번호가 붙은 백업(`secrets.toml.~1~`)도 제외됩니다.
 실제 키를 소스나 커밋에 넣지 마세요. 키는 캐시 인자나 로그에 기록하지 않습니다.
 컨텍스트 SHA-256 해시와 모델별 `st.cache_data` 메모리 캐시(최대 128개)를 사용합니다.
 세션에서도 같은 입력의 브리핑을 모델별로 보관합니다. 모델을 바꾸면 해당 모델의 결과를 조회하고,
@@ -289,8 +290,8 @@ python3 scripts/make_sample_brief.py
 python3 -m pytest -q
 ```
 
-GitHub Actions는 `main` 대상 PR과 `main` 푸시마다 키 우선순위와 오프라인 처리를 검사합니다. 대시보드에서는 첫 실행의 사용 통계·이메일 안내 설정, 오류 세부 정보 보호, AI 요청 전 전송 안내, 세션 질문 기록 삭제를 확인합니다.
-로컬에서도 실제 키 없이 `python3 -m pytest -q tests/test_openai_settings.py tests/test_streamlit_privacy.py`로 같은 검사를 실행할 수 있습니다.
+GitHub Actions는 `main` 대상 PR과 `main` 푸시마다 키 우선순위와 오프라인 처리를 검사하고, `git add --all`이 비밀 설정과 편집기 복사본을 제외하는지 확인합니다. 대시보드에서는 첫 실행의 사용 통계·이메일 안내 설정, 오류 세부 정보 보호, AI 요청 전 전송 안내, 세션 질문 기록 삭제를 확인합니다.
+로컬에서도 실제 키 없이 `python3 -m pytest -q tests/test_openai_settings.py tests/test_credential_gitignore.py tests/test_streamlit_privacy.py`로 같은 검사를 실행할 수 있습니다.
 
 ## 근거 검증형 운용자 질문
 
