@@ -109,10 +109,17 @@ LLM 경로는 판정 엔진으로 되돌아가지 않습니다. 스키마 검증
 
 ## Quickstart
 
-저장소 루트에서 실행합니다.
+macOS·Linux에서는 저장소 루트에서 CI와 같은 Python 3.13으로 가상환경을 만들고 의존성을 설치합니다.
 
 ```bash
-python3 -m pip install -r requirements.txt
+python3.13 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+```
+
+테스트와 대시보드는 가상환경에서 실행합니다. 새 터미널에서는 저장소 루트에서 첫 줄의 활성화 명령을 다시 실행하세요.
+
+```bash
+source .venv/bin/activate
 python3 -m pytest -q
 python3 scripts/run_all.py --seed 42
 python3 -m streamlit run app.py --server.address=127.0.0.1
