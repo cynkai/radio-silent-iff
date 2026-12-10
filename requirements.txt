@@ -1,6 +1,8 @@
 numpy==2.5.3
 pandas==3.0.5
-streamlit==1.65.0
+streamlit==1.67.0
+# Floor for the Pillow CVEs fixed in 13.0.0 (pulled in by streamlit).
+pillow>=13.0.0
 plotly==7.1.0
 pytest==9.1.1
 PyYAML==6.0.3
