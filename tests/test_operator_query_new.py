@@ -1,5 +1,5 @@
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 import pytest
 from openai import OpenAIError
@@ -75,7 +75,7 @@ def test_outer_whitespace_reuses_canonical_question_cache() -> None:
           patch("iff.operator_query.interpret_question", return_value=empty_filter()) as interpret):
         first = request_answer(session, f" \t\u2003{canonical}\u3000\n", [], [])
         assert request_answer(session, canonical, [], []) == first
-    interpret.assert_called_once_with(canonical)
+    interpret.assert_called_once_with(canonical, service=ANY)
     assert session.attempts == 1 and len(session.query_results) == 1
 
 
@@ -172,7 +172,7 @@ def test_answer_labels_the_submitted_question_as_plain_text(query_panel: AppTest
 
         query_panel.text_input(key="operator_question").set_value(draft).run()
         assert label in [item.value for item in query_panel.text]
-        interpret.assert_called_once_with(question)
+        interpret.assert_called_once_with(question, service=ANY)
 
         query_panel.button(key="operator_query_submit").click().run()
         labels = [item.value for item in query_panel.text]

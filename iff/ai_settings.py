@@ -1,6 +1,9 @@
 """Resolve the AI settings shared by the interface and the HTTP client."""
+import hashlib
+import json
 import os
 import re
+from dataclasses import dataclass, field
 
 import httpx
 import streamlit as st
@@ -57,5 +60,29 @@ def configured_base_url() -> httpx.URL | None:
     return url
 
 
-def ai_requests_enabled(api_key: str) -> bool:
-    return bool(api_key) and configured_base_url() is not None
+@dataclass(frozen=True, slots=True)
+class AIService:
+    """Validated settings for one request. Only cache_key belongs in a cache or session."""
+
+    model: str
+    base_url: httpx.URL = field(repr=False)
+    api_key: str = field(repr=False)
+
+    @property
+    def cache_key(self) -> str:
+        # Match the SDK's single trailing slash. Gateways can route by path or query.
+        path = self.base_url.raw_path
+        if not path.endswith(b"/"):
+            path += b"/"
+        endpoint = self.base_url.copy_with(raw_path=path, fragment=None)
+        identity = json.dumps([self.model, str(endpoint)])
+        return hashlib.sha256(identity.encode()).hexdigest()
+
+
+def configured_service(api_key: str) -> AIService | None:
+    if not api_key:
+        return None
+    url = configured_base_url()
+    if url is None:
+        return None
+    return AIService(_setting("OPENAI_MODEL", "gpt-4o-mini"), url, api_key)

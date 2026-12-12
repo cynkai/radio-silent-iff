@@ -12,7 +12,7 @@ from openai import OpenAIError
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from .ai_client import open_ai_client
-from .ai_settings import _setting, ai_requests_enabled
+from .ai_settings import AIService, _setting, configured_service
 from .events import Event
 from .rule_engine import Alert
 
@@ -82,14 +82,14 @@ def build_context(events: Sequence[Event], alerts: Sequence[Alert]) -> str:
     }, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
-def generate_brief(context: str, *, model: str | None = None) -> Brief:
+def generate_brief(context: str, *, model: str | None = None, service: AIService | None = None) -> Brief:
     """Call the configured OpenAI model; never feed output into identification."""
-    key = _setting("OPENAI_API_KEY")
-    if not key:
-        raise BriefUnavailable("OPENAI_API_KEY is not configured")
-    with open_ai_client(key) as client:
+    service = service or configured_service(_setting("OPENAI_API_KEY"))
+    if service is None:
+        raise BriefUnavailable("AI service unavailable")
+    with open_ai_client(service.api_key, expected_url=service.base_url) as client:
         response = client.chat.completions.create(
-            model=model or _setting("OPENAI_MODEL", "gpt-4o-mini"),
+            model=model or service.model,
             messages=[
                 {"role": "system", "content": (
                     "한국어로 IFF 경보를 간결히 해석하라. LLM은 판정에 관여하지 않는다. "
@@ -131,31 +131,34 @@ def verify_brief(brief: Brief, events: Sequence[Event], alerts: Sequence[Alert])
 
 @st.cache_data(show_spinner=False, max_entries=128)
 def _cached_brief(
-    context_hash: str, model: str, _context: str, _reserve_attempt: Callable[[], None] | None,
+    context_hash: str, service_key: str, _context: str, _reserve_attempt: Callable[[], None] | None,
 ) -> BriefResult:
     """Only the session filling the shared cache entry reserves an attempt."""
+    service = configured_service(_setting("OPENAI_API_KEY"))
+    if service is None or service.cache_key != service_key:
+        # Settings may change while waiting for another session to fill this entry.
+        raise BriefUnavailable("AI settings changed before generation")
     if _reserve_attempt is not None:
         _reserve_attempt()
     try:
-        return BriefResult(generate_brief(_context, model=model), False)
+        return BriefResult(generate_brief(_context, service=service), False)
     except (OpenAIError, BriefUnavailable, ValidationError):
         return BriefResult(Brief.model_validate_json(SAMPLE_PATH.read_text(encoding="utf-8")), True)
 
 
 class BriefRequest:
-    """Use the same model for the session lookup, shared cache and API call."""
+    """Scope both caches to the service and model selected for this request."""
 
     def __init__(self, context: str) -> None:
         self.context: Final = context
-        enabled = ai_requests_enabled(_setting("OPENAI_API_KEY"))
-        model = _setting("OPENAI_MODEL", "gpt-4o-mini") if enabled else None
-        self.cache_key: Final = (hashlib.sha256(context.encode()).hexdigest(), model)
+        service = configured_service(_setting("OPENAI_API_KEY"))
+        self.cache_key: Final = (hashlib.sha256(context.encode()).hexdigest(), service.cache_key if service else None)
 
     def fetch(self, reserve_attempt: Callable[[], None] | None = None) -> BriefResult:
-        context_hash, model = self.cache_key
-        if model is None:
+        context_hash, service_key = self.cache_key
+        if service_key is None:
             return BriefResult(Brief.model_validate_json(SAMPLE_PATH.read_text(encoding="utf-8")), True)
-        return _cached_brief(context_hash, model, self.context, reserve_attempt)
+        return _cached_brief(context_hash, service_key, self.context, reserve_attempt)
 
 
 def get_brief(context: str, *, reserve_attempt: Callable[[], None] | None = None) -> BriefResult:

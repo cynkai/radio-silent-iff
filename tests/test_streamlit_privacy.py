@@ -4,7 +4,7 @@ import subprocess
 import sys
 from pathlib import Path
 from shutil import copyfile
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 import pytest
 from streamlit.testing.v1 import AppTest
@@ -154,12 +154,12 @@ def test_clear_question_history_preserves_briefing_and_quota(query_panel: AppTes
         session = app.session_state.brief_session
         assert not session.query_results and session.attempts == 1
         assert session.lookup("separate briefing fixture") == briefing
-        interpret.assert_called_once_with(question)
+        interpret.assert_called_once_with(question, service=ANY)
 
         app.button(key="operator_example_submit").click().run()
         assert not app.exception and app.session_state.operator_answer.offline
         assert app.session_state.brief_session.attempts == 1
-        interpret.assert_called_once_with(question)
+        interpret.assert_called_once_with(question, service=ANY)
 
         app.text_input(key="operator_question").set_value(question).run()
         app.button(key="operator_query_submit").click().run()
@@ -185,3 +185,46 @@ def test_clear_question_history_after_error_with_no_events(query_panel: AppTest)
     assert not any("이 질문을 조회할 수 없습니다" in item.value for item in app.info)
     assert not app.session_state.brief_session.query_results
     assert app.session_state.brief_session.attempts == 0
+
+
+def test_question_display_tracks_the_configured_endpoint(
+    query_panel: AppTest, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = query_panel
+    question, draft = "submitted fixture", "unsent draft"
+    first_url = "https://first.invalid/v1"
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    monkeypatch.setenv("OPENAI_BASE_URL", first_url)
+    replies = [empty_filter(time_min_ns=101), empty_filter(time_min_ns=202)]
+    with patch("iff.operator_query.interpret_question", side_effect=replies) as interpret:
+        app.text_input(key="operator_question").set_value(question).run()
+        app.button(key="operator_query_submit").click().run()
+        assert not app.exception and json.loads(app.code[0].value)["time_min_ns"] == 101
+        app.text_input(key="operator_question").set_value(draft).run()
+        assert any(question in item.value for item in app.text)
+
+        monkeypatch.setenv("OPENAI_BASE_URL", "https://second.invalid/v1")
+        app.run()
+        assert not app.exception and app.text_input(key="operator_question").value == draft
+        assert all(question not in item.value for item in app.text)
+        assert all(json.loads(item.value)["time_min_ns"] != 101 for item in app.code)
+        assert app.session_state.brief_session.attempts == interpret.call_count == 1
+
+        app.text_input(key="operator_question").set_value(question).run()
+        app.button(key="operator_query_submit").click().run()
+        assert not app.exception and json.loads(app.code[0].value)["time_min_ns"] == 202
+        assert app.session_state.brief_session.attempts == interpret.call_count == 2
+
+        monkeypatch.setenv("OPENAI_BASE_URL", first_url)
+        app.run()
+        app.button(key="operator_query_submit").click().run()
+        assert not app.exception and json.loads(app.code[0].value)["time_min_ns"] == 101
+        assert app.session_state.brief_session.attempts == interpret.call_count == 2
+
+        monkeypatch.delenv("OPENAI_API_KEY")
+        app.run()
+        assert not app.exception and all(question not in item.value for item in app.text)
+        assert all(json.loads(item.value)["time_min_ns"] != 101 for item in app.code)
+        app.button(key="operator_example_submit").click().run()
+        assert not app.exception and app.session_state.operator_answer.offline
+        assert app.session_state.brief_session.attempts == interpret.call_count == 2

@@ -1,5 +1,5 @@
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 import httpx
 import pytest
@@ -127,7 +127,7 @@ def test_correcting_setting_in_same_session_restores_live_results(
         assert not request_answer(session, question, [], []).offline
         assert session.attempts == 2
         generate.assert_called_once()
-        interpret.assert_called_once_with(question)
+        interpret.assert_called_once_with(question, service=ANY)
 
 
 @pytest.mark.parametrize(("env_key", "expected_key"), [
