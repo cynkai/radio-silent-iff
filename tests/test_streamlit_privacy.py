@@ -88,7 +88,7 @@ def test_uncaught_exception_hides_details_from_visitors(tmp_path: Path) -> None:
     ("test-only", "https://private-fixture-user:private-fixture-pass@relay.invalid:8443/"
      "private-fixture-path?key=private-fixture-query#private-fixture-fragment", "`https://relay.invalid:8443`"),
     ("", "https://private-fixture-offline.invalid", "현재 외부 AI 요청이 꺼져 있습니다."),
-    ("test-only", "", "설정된 전송 주소를 표시할 수 없습니다."),
+    ("test-only", "", "설정된 전송 주소를 사용할 수 없어 외부 AI 요청이 꺼져 있습니다."),
 ], ids=["default", "custom", "offline", "empty-override"])
 def test_ai_transfer_notices_precede_request_buttons(
     monkeypatch: pytest.MonkeyPatch, api_key: str, base_url: str | None, expected: str,
@@ -114,8 +114,8 @@ def test_ai_transfer_notices_precede_request_buttons(
 @pytest.mark.parametrize(("url", "expected"), [
     ("http://[::1]:8000/v1", "`http://[::1]:8000`"),
     ("https://bücher.example/v1", "`https://xn--bcher-kva.example`"),
-    ("https://bad`host.invalid/v1", "설정된 전송 주소를 표시할 수 없습니다."),
-    ("https://relay.invalid:badport/v1", "설정된 전송 주소를 표시할 수 없습니다."),
+    ("https://bad`host.invalid/v1", "외부 AI 요청이 꺼져 있습니다."),
+    ("https://relay.invalid:badport/v1", "외부 AI 요청이 꺼져 있습니다."),
 ])
 def test_recipient_notice_formats_displayable_origins(
     monkeypatch: pytest.MonkeyPatch, url: str, expected: str,

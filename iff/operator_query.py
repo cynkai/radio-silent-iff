@@ -5,7 +5,8 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .ai_client import open_ai_client
-from .briefing import BriefUnavailable, _setting, event_id
+from .ai_settings import _setting, ai_requests_enabled
+from .briefing import BriefUnavailable, event_id
 from .briefing_session import BriefSession
 from .events import Event
 from .rule_engine import Alert
@@ -133,7 +134,7 @@ def interpret_question(question: str) -> QueryFilter:
 def request_answer(session: BriefSession, question: str, events: Sequence[Event], alerts: Sequence[Alert], *,
                    example: bool = False) -> QueryAnswer:
     question = _normalize_question(question)
-    offline = example or not bool(_setting("OPENAI_API_KEY"))
+    offline = example or not ai_requests_enabled(_setting("OPENAI_API_KEY"))
     context = json.dumps({"kind": "operator_query", "question": question, "offline": offline,
                           "model": _setting("OPENAI_MODEL", "gpt-4o-mini"),
                           "events": sorted(event.to_json() for event in events), "alerts": list(alerts)}, sort_keys=True)
