@@ -13,7 +13,7 @@ class BriefLimitReached(RuntimeError):
     pass
 
 
-@dataclass(slots=True)  # noqa: MUTABLE_OK
+@dataclass(slots=True)  # mutable on purpose: the session ledger is updated in place
 class BriefSession:
     """Mutable session ledger: reserve each uncached attempt before external I/O."""
     attempts: int = 0

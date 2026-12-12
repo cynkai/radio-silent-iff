@@ -2,7 +2,7 @@
 would present it to the interrogator.
 """
 import secrets
-from . import crypto, config
+from . import config
 from .protocol import Response, make_response
 
 

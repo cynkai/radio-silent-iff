@@ -1,6 +1,6 @@
 import numpy as np
-from iff import config, channel, crypto
-from iff.protocol import Interrogator, Response, make_response
+from iff import config, channel
+from iff.protocol import Interrogator, make_response
 
 MK = b"\x07" * 32
 EP = 100
