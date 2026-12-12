@@ -39,7 +39,7 @@ def test_explicit_disabled_or_invalid_secret_keeps_both_features_offline(
         query_sdk.assert_not_called()
 
 
-def assert_recipient_keeps_both_features_offline() -> None:
+def assert_both_features_stay_offline() -> None:
     session = BriefSession()
     with patch("iff.briefing.open_ai_client") as brief_sdk, patch("iff.operator_query.open_ai_client") as query_sdk:
         assert session.request(build_context([], [])).cached_example
@@ -51,6 +51,28 @@ def assert_recipient_keeps_both_features_offline() -> None:
         query_sdk.assert_not_called()
 
 
+@pytest.mark.parametrize("source", ["environment", "secrets"])
+@pytest.mark.parametrize("key", ["fixture–key", "fixture\nkey", "fixture\x7fkey"],
+                         ids=["unicode", "newline", "control"])
+def test_unusable_key_keeps_both_features_offline(monkeypatch: pytest.MonkeyPatch, source: str, key: str) -> None:
+    if source == "secrets":
+        monkeypatch.setenv("OPENAI_API_KEY", "valid-host-fixture")
+        monkeypatch.setattr(briefing.st, "secrets", {"OPENAI_API_KEY": key})
+    else:
+        monkeypatch.setenv("OPENAI_API_KEY", key)
+
+    assert recipient_notice() == "현재 외부 AI 요청이 꺼져 있습니다."
+    assert_both_features_stay_offline()
+
+
+def test_client_rejects_unusable_key_before_opening_transport() -> None:
+    with patch("iff.ai_client.DefaultHttpxClient") as transport:
+        with pytest.raises(OpenAIError) as error, open_ai_client("private-fixture–key"):
+            pytest.fail("client accepted an unusable API key")
+        transport.assert_not_called()
+    assert "private-fixture" not in str(error.value)
+
+
 @pytest.mark.parametrize("base_url", [
     "", "https://relay.invalid:badport/v1", "https://relay.invalid:65536/v1",
     "https://relay.invalid:0/v1", "https://bad%41.invalid/v1", "https://xn--.invalid/v1",
@@ -59,7 +81,7 @@ def assert_recipient_keeps_both_features_offline() -> None:
 def test_unavailable_recipient_keeps_both_features_offline(monkeypatch: pytest.MonkeyPatch, base_url: str) -> None:
     monkeypatch.setenv("OPENAI_API_KEY", "test-only")
     monkeypatch.setenv("OPENAI_BASE_URL", base_url)
-    assert_recipient_keeps_both_features_offline()
+    assert_both_features_stay_offline()
 
 
 def test_client_rejects_undisclosed_recipient_before_opening_transport(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -83,20 +105,24 @@ def test_sdk_uses_endpoint_validated_before_transport_opens(monkeypatch: pytest.
         assert str(client.base_url) == "https://original.invalid/v1/"
 
 
-def test_correcting_recipient_in_same_session_restores_live_results(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
-    monkeypatch.setenv("OPENAI_BASE_URL", "")
+@pytest.mark.parametrize(("name", "invalid"), [("OPENAI_BASE_URL", ""), ("OPENAI_API_KEY", "fixture–key")])
+def test_correcting_setting_in_same_session_restores_live_results(
+    monkeypatch: pytest.MonkeyPatch, name: str, invalid: str,
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", " \tcustom.A/+~=\n")
     context = build_context([], [])
     question = EXAMPLE_QUESTIONS[0]
     session = BriefSession()
     live_brief = briefing.Brief(summary="fixture", findings=[], recommendations=[])
     with (patch("iff.briefing.generate_brief", return_value=live_brief) as generate,
           patch("iff.operator_query.interpret_question", return_value=empty_filter()) as interpret):
-        assert session.request(context).cached_example
-        assert request_answer(session, question, [], []).offline
-        assert session.attempts == 0
+        with monkeypatch.context() as invalid_setting:
+            invalid_setting.setenv(name, invalid)
+            assert session.request(context).cached_example
+            assert request_answer(session, question, [], []).offline
+            assert session.attempts == 0
 
-        monkeypatch.delenv("OPENAI_BASE_URL")
+        assert briefing._setting("OPENAI_API_KEY") == "custom.A/+~="
         assert session.request(context).brief == live_brief
         assert not request_answer(session, question, [], []).offline
         assert session.attempts == 2
@@ -144,15 +170,16 @@ def test_non_string_recipient_in_project_secrets_stays_offline(tmp_path: Path, m
     notice = recipient_notice()
     assert "외부 AI 요청이 꺼져 있습니다." in notice
     assert "shell.invalid" not in notice
-    assert_recipient_keeps_both_features_offline()
+    assert_both_features_stay_offline()
 
 
 @pytest.mark.parametrize(("filename", "contents"), [
     ("secrets.toml", b'OPENAI_API_KEY = "unterminated'),
     ("secrets.toml", b"\xff"),
+    ("secrets.toml", br'OPENAI_API_KEY = "private\u0000fixture"'),
     ("secrets.txt", b""),
     ("secrets.toml", None),
-], ids=["broken-toml", "invalid-utf8", "invalid-path", "directory-as-toml"])
+], ids=["broken-toml", "invalid-utf8", "unexportable-key", "invalid-path", "directory-as-toml"])
 def test_invalid_real_secrets_keep_both_features_offline(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, filename: str, contents: bytes | None,
 ) -> None:
