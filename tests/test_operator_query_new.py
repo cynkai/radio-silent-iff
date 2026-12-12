@@ -37,7 +37,7 @@ def test_mocked_filter_conversion():
     response.choices[0].finish_reason = "stop"
     response.choices[0].message.refusal = None
     response.choices[0].message.content = empty_filter(bearing_min=190., bearing_max=210.).model_dump_json()
-    with patch("iff.operator_query._setting", return_value="test"), patch("iff.operator_query.OpenAI") as sdk:
+    with patch("iff.operator_query._setting", return_value="test"), patch("iff.operator_query.open_ai_client") as sdk:
         create = sdk.return_value.__enter__.return_value.chat.completions.create
         create.return_value = response
         result = interpret_question(" \t\u2003summarize  these\nrecords\u3000\n")
@@ -52,7 +52,7 @@ def test_blank_question_rejected_before_session_or_sdk(question: str, api_key: s
     session = BriefSession(attempts=5, query_results={"existing": "cached"})
     with (patch("iff.operator_query._setting", return_value=api_key),
           patch.object(BriefSession, "request_query") as request,
-          patch("iff.operator_query.OpenAI") as sdk):
+          patch("iff.operator_query.open_ai_client") as sdk):
         with pytest.raises(BriefUnavailable):
             request_answer(session, question, [], [])
     request.assert_not_called()
@@ -62,7 +62,7 @@ def test_blank_question_rejected_before_session_or_sdk(question: str, api_key: s
 
 @pytest.mark.parametrize("question", ["", " \t\n", "\u00a0\u2003\u3000"])
 def test_blank_interpret_question_rejected_before_sdk(question: str) -> None:
-    with patch("iff.operator_query._setting", return_value="test-only"), patch("iff.operator_query.OpenAI") as sdk:
+    with patch("iff.operator_query._setting", return_value="test-only"), patch("iff.operator_query.open_ai_client") as sdk:
         with pytest.raises(BriefUnavailable):
             interpret_question(question)
     sdk.assert_not_called()
@@ -125,7 +125,7 @@ def test_shared_quota_and_cache(logs, monkeypatch: pytest.MonkeyPatch):
 def test_offline_examples_derive_current_logs_without_network(logs):
     events, alerts = logs
     session = BriefSession()
-    with patch("iff.operator_query._setting", return_value=""), patch("iff.operator_query.OpenAI") as sdk:
+    with patch("iff.operator_query._setting", return_value=""), patch("iff.operator_query.open_ai_client") as sdk:
         for question in EXAMPLE_QUESTIONS:
             answer = request_answer(session, question, events, alerts)
             assert answer.offline and answer.sentences and all(verify_answer(answer, events, alerts))
@@ -185,7 +185,7 @@ def test_offline_query_failure_persists_until_example_recovery(query_panel: AppT
     app.button(key="operator_example_submit").click().run()
     assert any("brief-finding" in item.value for item in app.markdown)
     app.text_input(key="operator_question").set_value("새로운 임의 질문").run()
-    with patch("iff.operator_query.OpenAI") as sdk:
+    with patch("iff.operator_query.open_ai_client") as sdk:
         app.button(key="operator_query_submit").click().run()
         assert_query_failure(app, "오프라인")
         app.checkbox(key="unrelated").check().run()
@@ -201,7 +201,7 @@ def test_offline_query_failure_persists_until_example_recovery(query_panel: AppT
 def test_query_quota_notice_does_not_call_provider(query_panel: AppTest) -> None:
     app = query_panel
     app.session_state.brief_session.attempts = 5
-    with patch("iff.operator_query._setting", return_value="test-only"), patch("iff.operator_query.OpenAI") as sdk:
+    with patch("iff.operator_query._setting", return_value="test-only"), patch("iff.operator_query.open_ai_client") as sdk:
         app.button(key="operator_query_submit").click().run()
     assert_query_failure(app, "외부 요청 5회")
     assert app.session_state.brief_session.attempts == 5

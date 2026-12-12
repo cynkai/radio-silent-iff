@@ -37,7 +37,7 @@ def test_mocked_response_passes_and_does_not_mutate_logs(logs, monkeypatch):
     response.choices[0].finish_reason = "stop"
     response.choices[0].message.refusal = None
     response.choices[0].message.content = valid_brief(events, alerts).model_dump_json()
-    with patch("iff.briefing.OpenAI") as sdk:
+    with patch("iff.briefing.open_ai_client") as sdk:
         create = sdk.return_value.__enter__.return_value.chat.completions.create
         create.return_value = response
         result = verify_brief(generate_brief(build_context(events, alerts)), events, alerts)
@@ -65,7 +65,7 @@ def test_unknown_evidence_marks_only_affected_finding(logs, change):
 
 
 def test_no_key_uses_sample_without_network(logs):
-    with patch("iff.briefing.OpenAI") as sdk:
+    with patch("iff.briefing.open_ai_client") as sdk:
         result = get_brief(build_context(*logs))
     assert result.cached_example
     assert result.brief == Brief.model_validate_json(briefing.SAMPLE_PATH.read_text())
@@ -76,7 +76,7 @@ def test_no_key_uses_sample_without_network(logs):
 def test_offline_briefs_across_six_contexts_are_free(attempts: int) -> None:
     session = BriefSession(attempts=attempts)
     sample = Brief.model_validate_json(briefing.SAMPLE_PATH.read_text())
-    with patch("iff.briefing.OpenAI") as sdk:
+    with patch("iff.briefing.open_ai_client") as sdk:
         results = [session.request(str(index)) for index in range(6) for _ in range(2)]
     assert all(result.cached_example and result.brief == sample for result in results)
     assert session.attempts == attempts
@@ -91,7 +91,7 @@ def test_session_cache_tracks_configuration_changes(monkeypatch: pytest.MonkeyPa
     response.choices[0].message.refusal = None
     generated_results = []
 
-    with patch("iff.briefing.OpenAI") as sdk:
+    with patch("iff.briefing.open_ai_client") as sdk:
         create = sdk.return_value.__enter__.return_value.chat.completions.create
         create.return_value = response
         assert session.lookup(context) is None
@@ -153,7 +153,7 @@ def test_malformed_model_json_uses_sample(logs, monkeypatch):
     response.choices[0].finish_reason = "stop"
     response.choices[0].message.refusal = None
     response.choices[0].message.content = '{"summary": "missing findings"}'
-    with patch("iff.briefing.OpenAI") as sdk:
+    with patch("iff.briefing.open_ai_client") as sdk:
         sdk.return_value.__enter__.return_value.chat.completions.create.return_value = response
         result = get_brief(build_context(*logs))
     assert result.cached_example

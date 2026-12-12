@@ -9,10 +9,11 @@ from pathlib import Path
 from typing import Final
 
 import streamlit as st
-from openai import OpenAI, OpenAIError
+from openai import OpenAIError
 from pydantic import BaseModel, ConfigDict, ValidationError
 from streamlit.errors import StreamlitSecretNotFoundError
 
+from .ai_client import open_ai_client
 from .events import Event
 from .rule_engine import Alert
 
@@ -107,7 +108,7 @@ def generate_brief(context: str, *, model: str | None = None) -> Brief:
     key = _setting("OPENAI_API_KEY")
     if not key:
         raise BriefUnavailable("OPENAI_API_KEY is not configured")
-    with OpenAI(api_key=key, timeout=20.0, max_retries=0) as client:
+    with open_ai_client(key) as client:
         response = client.chat.completions.create(
             model=model or _setting("OPENAI_MODEL", "gpt-4o-mini"),
             messages=[

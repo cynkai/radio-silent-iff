@@ -28,7 +28,7 @@ def test_explicit_disabled_or_invalid_secret_keeps_both_features_offline(
     monkeypatch.setenv("OPENAI_API_KEY", "host-test-only")
     monkeypatch.setattr(briefing.st, "secrets", {"OPENAI_API_KEY": disabled_key})
     session = BriefSession()
-    with patch("iff.briefing.OpenAI") as brief_sdk, patch("iff.operator_query.OpenAI") as query_sdk:
+    with patch("iff.briefing.open_ai_client") as brief_sdk, patch("iff.operator_query.open_ai_client") as query_sdk:
         assert session.request(build_context([], [])).cached_example
         assert request_answer(session, EXAMPLE_QUESTIONS[0], [], []).offline
         assert session.attempts == 0
@@ -83,7 +83,7 @@ def test_invalid_real_secrets_keep_both_features_offline(
         path.write_bytes(contents)
     configure_real_secrets(path, monkeypatch)
     session = BriefSession()
-    with patch("iff.briefing.OpenAI") as brief_sdk, patch("iff.operator_query.OpenAI") as query_sdk:
+    with patch("iff.briefing.open_ai_client") as brief_sdk, patch("iff.operator_query.open_ai_client") as query_sdk:
         result = session.request(build_context([], []))
         answer = request_answer(session, EXAMPLE_QUESTIONS[0], [], [])
     assert result.cached_example and answer.offline

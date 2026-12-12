@@ -2,9 +2,9 @@ import json
 from collections.abc import Sequence
 from typing import Literal, Self
 
-from openai import OpenAI
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .ai_client import open_ai_client
 from .briefing import BriefUnavailable, _setting, event_id
 from .briefing_session import BriefSession
 from .events import Event
@@ -110,7 +110,7 @@ def interpret_question(question: str) -> QueryFilter:
     key = _setting("OPENAI_API_KEY")
     if not key:
         raise OfflineQuestionUnavailable("API key unavailable")
-    with OpenAI(api_key=key, timeout=20, max_retries=0) as client:
+    with open_ai_client(key) as client:
         response = client.chat.completions.create(
             model=_setting("OPENAI_MODEL", "gpt-4o-mini"),
             messages=[{"role": "system", "content": (
