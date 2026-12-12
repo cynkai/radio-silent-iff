@@ -10,6 +10,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 from streamlit.testing.v1.util import patch_config_options
 
+from iff.ai_disclosure import recipient_notice
 from iff.operator_query import empty_filter
 
 
@@ -31,11 +32,13 @@ def test_credentials_are_isolated() -> None:
         assert os.environ[key] == "original-fixture"
     assert os.getenv("OPENAI_API_KEY") is None
     assert os.getenv("OPENAI_MODEL") is None
+    assert os.getenv("OPENAI_BASE_URL") is None
 ''', encoding="utf-8")
     env = {key: os.environ[key] for key in ("PATH", "SYSTEMROOT") if key in os.environ}
     env.update(
         HOME=str(home), USERPROFILE=str(home), PYTHONPATH=os.pathsep.join(sys.path),
         PYTEST_DISABLE_PLUGIN_AUTOLOAD="1", OPENAI_API_KEY="host-fixture", OPENAI_MODEL="host-model",
+        OPENAI_BASE_URL="https://host-fixture.invalid/v1",
         HOME_TEST_SECRET="original-fixture", PROJECT_TEST_SECRET="original-fixture",
     )
     result = subprocess.run(
@@ -80,17 +83,46 @@ def test_uncaught_exception_hides_details_from_visitors(tmp_path: Path) -> None:
 
 
 @pytest.mark.usefixtures("isolated_brief_api")
-def test_ai_transfer_notices_precede_request_buttons() -> None:
+@pytest.mark.parametrize(("api_key", "base_url", "expected"), [
+    ("test-only", None, "`https://api.openai.com`"),
+    ("test-only", "https://private-fixture-user:private-fixture-pass@relay.invalid:8443/"
+     "private-fixture-path?key=private-fixture-query#private-fixture-fragment", "`https://relay.invalid:8443`"),
+    ("", "https://private-fixture-offline.invalid", "현재 외부 AI 요청이 꺼져 있습니다."),
+    ("test-only", "", "설정된 전송 주소를 표시할 수 없습니다."),
+], ids=["default", "custom", "offline", "empty-override"])
+def test_ai_transfer_notices_precede_request_buttons(
+    monkeypatch: pytest.MonkeyPatch, api_key: str, base_url: str | None, expected: str,
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", api_key)
+    if base_url is not None:
+        monkeypatch.setenv("OPENAI_BASE_URL", base_url)
     app = AppTest.from_file(Path(__file__).resolve().parents[1] / "app.py").run(timeout=30)
     assert not app.exception
-    elements = list(app.main)
-    for key, terms in (
-        ("situation_briefing_generate", ("OpenAI", "이벤트 ID", "기체 ID", "거절 단계", "경보 규칙", "심각도", "근거 이벤트 ID")),
-        ("operator_query_submit", ("OpenAI", "입력한 질문", "예시 답변 보기")),
+    for panel, key, terms in (
+        ("situation_briefing", "situation_briefing_generate",
+         ("이벤트 ID", "기체 ID", "거절 단계", "경보 규칙", "심각도", "근거 이벤트 ID")),
+        ("operator_query", "operator_query_submit", ("입력한 질문", "예시 답변 보기")),
     ):
+        elements = list(app.container(key=panel))
         before_button = elements[:elements.index(app.button(key=key))]
         captions = [node.value for node in before_button if node.type == "caption"]
         assert any(all(term in caption for term in terms) for caption in captions), key
+        assert any(expected in caption for caption in captions), key
+    assert all("private-fixture-" not in caption.value for caption in app.caption)
+
+
+@pytest.mark.parametrize(("url", "expected"), [
+    ("http://[::1]:8000/v1", "`http://[::1]:8000`"),
+    ("https://bücher.example/v1", "`https://xn--bcher-kva.example`"),
+    ("https://bad`host.invalid/v1", "설정된 전송 주소를 표시할 수 없습니다."),
+    ("https://relay.invalid:badport/v1", "설정된 전송 주소를 표시할 수 없습니다."),
+])
+def test_recipient_notice_formats_displayable_origins(
+    monkeypatch: pytest.MonkeyPatch, url: str, expected: str,
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    monkeypatch.setenv("OPENAI_BASE_URL", url)
+    assert expected in recipient_notice()
 
 
 def test_question_input_requests_no_browser_autocomplete(query_panel: AppTest) -> None:

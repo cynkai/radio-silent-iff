@@ -5,6 +5,7 @@ import pytest
 from streamlit.runtime.secrets import Secrets
 
 from iff import briefing
+from iff.ai_disclosure import recipient_notice
 from iff.briefing import build_context
 from iff.briefing_session import BriefSession
 from iff.operator_query import EXAMPLE_QUESTIONS, request_answer
@@ -55,6 +56,15 @@ def configure_real_secrets(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     config = MagicMock()
     config.get_option.return_value = [str(path)]
     monkeypatch.setattr("streamlit.runtime.secrets.config", config)
+
+
+def test_recipient_uses_project_secrets_before_shell_url(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "secrets.toml"
+    path.write_text('OPENAI_BASE_URL = "https://project.invalid/private-path"\n', encoding="utf-8")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://shell.invalid")
+    configure_real_secrets(path, monkeypatch)
+
+    assert recipient_notice() == "설정된 전송 주소는 `https://project.invalid`입니다."
 
 
 @pytest.mark.parametrize(("filename", "contents"), [
