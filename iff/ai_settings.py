@@ -15,19 +15,27 @@ def _configured_value(name: str, *, when_missing: str = "") -> object:
         if error.error_id != "no-secrets-found":
             return ""
         value = None
-    except (OSError, UnicodeDecodeError):
+    except (OSError, ValueError):
+        # A secret may also fail when Streamlit exports it to the environment (e.g. NUL).
         return ""
     return os.environ.get(name, when_missing) if value is None else value
+
+
+def normalize_api_key(value: str) -> str:
+    """Return a trimmed, printable ASCII credential or an empty string for offline mode."""
+    key = value.strip()
+    if key == "YOUR_API_KEY" or not key.isascii() or not key.isprintable():
+        return ""
+    return key
 
 
 def _setting(name: str, default: str = "") -> str:
     value = _configured_value(name)
     if not isinstance(value, str):
         return default
-    value = value.strip()
-    if name == "OPENAI_API_KEY" and value == "YOUR_API_KEY":
-        return ""  # Older README examples used this placeholder.
-    return value or default
+    if name == "OPENAI_API_KEY":
+        return normalize_api_key(value)
+    return value.strip() or default
 
 
 def configured_base_url() -> httpx.URL | None:
