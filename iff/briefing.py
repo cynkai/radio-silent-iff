@@ -1,7 +1,6 @@
 """Read-only LLM interpretation with deterministic evidence checks."""
 import hashlib
 import json
-import os
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -11,9 +10,9 @@ from typing import Final
 import streamlit as st
 from openai import OpenAIError
 from pydantic import BaseModel, ConfigDict, ValidationError
-from streamlit.errors import StreamlitSecretNotFoundError
 
 from .ai_client import open_ai_client
+from .ai_settings import _setting, ai_requests_enabled
 from .events import Event
 from .rule_engine import Alert
 
@@ -83,26 +82,6 @@ def build_context(events: Sequence[Event], alerts: Sequence[Alert]) -> str:
     }, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
-def _setting(name: str, default: str = "") -> str:
-    try:
-        value = st.secrets.get(name)
-    except StreamlitSecretNotFoundError as error:
-        # Streamlit also uses this exception for malformed TOML and invalid secret mounts.
-        if error.error_id != "no-secrets-found":
-            return default
-        value = None
-    except (OSError, UnicodeDecodeError):
-        return default
-    if value is None:
-        value = os.environ.get(name)
-    if not isinstance(value, str):
-        return default
-    value = value.strip()
-    if name == "OPENAI_API_KEY" and value == "YOUR_API_KEY":
-        return ""  # Older README examples used this placeholder.
-    return value or default
-
-
 def generate_brief(context: str, *, model: str | None = None) -> Brief:
     """Call the configured OpenAI model; never feed output into identification."""
     key = _setting("OPENAI_API_KEY")
@@ -168,7 +147,8 @@ class BriefRequest:
 
     def __init__(self, context: str) -> None:
         self.context: Final = context
-        model = _setting("OPENAI_MODEL", "gpt-4o-mini") if _setting("OPENAI_API_KEY") else None
+        enabled = ai_requests_enabled(_setting("OPENAI_API_KEY"))
+        model = _setting("OPENAI_MODEL", "gpt-4o-mini") if enabled else None
         self.cache_key: Final = (hashlib.sha256(context.encode()).hexdigest(), model)
 
     def fetch(self, reserve_attempt: Callable[[], None] | None = None) -> BriefResult:

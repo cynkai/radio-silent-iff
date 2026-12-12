@@ -1,14 +1,17 @@
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import httpx
 import pytest
+from openai import OpenAIError
 from streamlit.runtime.secrets import Secrets
 
 from iff import briefing
+from iff.ai_client import open_ai_client
 from iff.ai_disclosure import recipient_notice
 from iff.briefing import build_context
 from iff.briefing_session import BriefSession
-from iff.operator_query import EXAMPLE_QUESTIONS, request_answer
+from iff.operator_query import EXAMPLE_QUESTIONS, OfflineQuestionUnavailable, empty_filter, request_answer
 
 
 pytestmark = pytest.mark.usefixtures("isolated_brief_api")
@@ -34,6 +37,71 @@ def test_explicit_disabled_or_invalid_secret_keeps_both_features_offline(
         assert session.attempts == 0
         brief_sdk.assert_not_called()
         query_sdk.assert_not_called()
+
+
+def assert_recipient_keeps_both_features_offline() -> None:
+    session = BriefSession()
+    with patch("iff.briefing.open_ai_client") as brief_sdk, patch("iff.operator_query.open_ai_client") as query_sdk:
+        assert session.request(build_context([], [])).cached_example
+        brief_sdk.assert_not_called()
+        assert request_answer(session, EXAMPLE_QUESTIONS[0], [], []).offline
+        with pytest.raises(OfflineQuestionUnavailable):
+            request_answer(session, "private fixture question", [], [])
+        assert session.attempts == 0
+        query_sdk.assert_not_called()
+
+
+@pytest.mark.parametrize("base_url", [
+    "", "https://relay.invalid:badport/v1", "https://relay.invalid:65536/v1",
+    "https://relay.invalid:0/v1", "https://bad%41.invalid/v1", "https://xn--.invalid/v1",
+    "ftp://relay.invalid/v1",
+], ids=["empty", "invalid-port", "port-too-large", "zero-port", "undisclosed-host", "invalid-idna", "unsupported-scheme"])
+def test_unavailable_recipient_keeps_both_features_offline(monkeypatch: pytest.MonkeyPatch, base_url: str) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    monkeypatch.setenv("OPENAI_BASE_URL", base_url)
+    assert_recipient_keeps_both_features_offline()
+
+
+def test_client_rejects_undisclosed_recipient_before_opening_transport(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://user:private-fixture@bad%41.invalid/private-fixture")
+    with patch("iff.ai_client.DefaultHttpxClient", side_effect=AssertionError("opened HTTP client")) as transport:
+        with pytest.raises(OpenAIError) as error, open_ai_client("test-only"):
+            pytest.fail("client accepted an undisclosed recipient")
+        transport.assert_not_called()
+    assert "private-fixture" not in str(error.value)
+
+
+def test_sdk_uses_endpoint_validated_before_transport_opens(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://original.invalid/v1")
+
+    def open_transport() -> httpx.Client:
+        monkeypatch.setenv("OPENAI_BASE_URL", "https://changed.invalid/v1")
+        return httpx.Client(transport=httpx.MockTransport(lambda _: pytest.fail("unexpected HTTP request")))
+
+    monkeypatch.setattr("iff.ai_client.DefaultHttpxClient", open_transport)
+    with open_ai_client("test-only") as client:
+        assert str(client.base_url) == "https://original.invalid/v1/"
+
+
+def test_correcting_recipient_in_same_session_restores_live_results(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    monkeypatch.setenv("OPENAI_BASE_URL", "")
+    context = build_context([], [])
+    question = EXAMPLE_QUESTIONS[0]
+    session = BriefSession()
+    live_brief = briefing.Brief(summary="fixture", findings=[], recommendations=[])
+    with (patch("iff.briefing.generate_brief", return_value=live_brief) as generate,
+          patch("iff.operator_query.interpret_question", return_value=empty_filter()) as interpret):
+        assert session.request(context).cached_example
+        assert request_answer(session, question, [], []).offline
+        assert session.attempts == 0
+
+        monkeypatch.delenv("OPENAI_BASE_URL")
+        assert session.request(context).brief == live_brief
+        assert not request_answer(session, question, [], []).offline
+        assert session.attempts == 2
+        generate.assert_called_once()
+        interpret.assert_called_once_with(question)
 
 
 @pytest.mark.parametrize(("env_key", "expected_key"), [
@@ -65,6 +133,18 @@ def test_recipient_uses_project_secrets_before_shell_url(tmp_path: Path, monkeyp
     configure_real_secrets(path, monkeypatch)
 
     assert recipient_notice() == "설정된 전송 주소는 `https://project.invalid`입니다."
+
+
+def test_non_string_recipient_in_project_secrets_stays_offline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "secrets.toml"
+    path.write_text('OPENAI_BASE_URL = ["https://project.invalid"]\n', encoding="utf-8")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://shell.invalid")
+    configure_real_secrets(path, monkeypatch)
+
+    notice = recipient_notice()
+    assert "외부 AI 요청이 꺼져 있습니다." in notice
+    assert "shell.invalid" not in notice
+    assert_recipient_keeps_both_features_offline()
 
 
 @pytest.mark.parametrize(("filename", "contents"), [
