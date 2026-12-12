@@ -75,7 +75,7 @@ def test_dashboard_at_cap_allows_sample_click() -> None:
     app.session_state.brief_session = BriefSession(attempts=SESSION_LIMIT)
     app.run(timeout=20)
     assert not app.button(key="situation_briefing_generate").disabled
-    with patch("iff.briefing.OpenAI") as sdk:
+    with patch("iff.briefing.open_ai_client") as sdk:
         app.button(key="situation_briefing_generate").click().run(timeout=20)
     assert not app.exception
     session = app.session_state.brief_session
