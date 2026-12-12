@@ -9,7 +9,7 @@ from .ai_disclosure import recipient_notice
 from .briefing import BriefUnavailable
 from .briefing_session import BriefLimitReached, BriefSession, SESSION_LIMIT
 from .events import Event
-from .operator_query import EXAMPLE_QUESTIONS, OfflineQuestionUnavailable, request_answer, verify_answer
+from .operator_query import EXAMPLE_QUESTIONS, OfflineQuestionUnavailable, query_service, request_answer, verify_answer
 from .rule_engine import Alert
 
 
@@ -67,11 +67,16 @@ def render_operator_query(events: Sequence[Event], alerts: Sequence[Alert]) -> N
             if notice:
                 st.session_state.pop("operator_answer", None)
                 st.session_state.pop("operator_answer_question", None)
-        st.caption(f"브리핑과 공유하는 세션 요청 {session.attempts}/{SESSION_LIMIT} · 같은 질문·로그는 캐시 재사용")
+        st.caption(f"브리핑과 공유하는 세션 요청 {session.attempts}/{SESSION_LIMIT} · 같은 서버·모델·질문·로그는 캐시 재사용")
         if notice := st.session_state.get("operator_query_notice"):
             st.info(notice)
             return
         answer = st.session_state.get("operator_answer")
+        if answer is not None and not answer.offline:
+            service = query_service()
+            if service is None or service.cache_key != getattr(answer, "service_key", None):
+                st.info("AI 설정이 변경되어 이전 답변을 숨겼습니다. 질문을 다시 조회하거나 예시 답변을 선택하세요.")
+                return
         if answer is None:
             examples = [request_answer(session, item, events, alerts, example=True) for item in EXAMPLE_QUESTIONS]
             answer = examples[0]

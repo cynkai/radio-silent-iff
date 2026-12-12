@@ -4,7 +4,7 @@ from html import escape
 import streamlit as st
 
 from .ai_disclosure import recipient_notice
-from .briefing import Brief, BriefResult, SAMPLE_PATH, build_context, event_id, verify_brief
+from .briefing import Brief, BriefResult, BriefUnavailable, SAMPLE_PATH, build_context, event_id, verify_brief
 from .briefing_session import BriefLimitReached, BriefSession, SESSION_LIMIT
 from .events import Event
 from .rule_engine import Alert
@@ -35,6 +35,9 @@ def render_briefing(events: Sequence[Event], alerts: Sequence[Alert], *,
             try:
                 with st.spinner("경보 해석 중…"):
                     session.request(context)
+            except BriefUnavailable:
+                st.info("AI 설정이 변경됐습니다. 전송 주소를 확인하고 다시 요청하세요.")
+                return
             except BriefLimitReached:
                 st.info(f"세션의 외부 요청 {SESSION_LIMIT}회를 모두 사용했습니다. 캐시된 브리핑은 계속 볼 수 있습니다.")
                 if not show_example:

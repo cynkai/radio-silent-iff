@@ -16,12 +16,12 @@ def _origin(url: httpx.URL) -> tuple[str, bytes, int | None]:
 
 
 @contextmanager
-def open_ai_client(api_key: str) -> Iterator[OpenAI]:
+def open_ai_client(api_key: str, *, expected_url: httpx.URL | None = None) -> Iterator[OpenAI]:
     key = normalize_api_key(api_key)
     if not key:
         raise OpenAIError("AI request blocked because the API key is unusable")
     url = configured_base_url()
-    if url is None:
+    if url is None or (expected_url is not None and url != expected_url):
         raise OpenAIError("AI request blocked because the configured destination is unavailable")
     with DefaultHttpxClient() as http_client:
         client = OpenAI(api_key=key, base_url=url, timeout=20.0, max_retries=0, http_client=http_client)
