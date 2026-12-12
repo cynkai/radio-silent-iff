@@ -46,6 +46,10 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
       - run: python -m pip install -r requirements.txt
+      - name: Static check
+        run: |
+          python -m pip install pyflakes==4.0.1
+          python -m pyflakes app.py iff tests scripts
       # No OPENAI_API_KEY is set here, so every test must pass offline.
       - run: python -m pytest -q
 

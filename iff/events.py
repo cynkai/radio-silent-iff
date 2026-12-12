@@ -1,6 +1,6 @@
 """Event log schema — one JSONL line per identification decision."""
 import json
-from dataclasses import dataclass, asdict, field
+from dataclasses import dataclass, asdict
 from typing import Optional
 
 DECISIONS = ("ACCEPT_FRIEND", "REJECT", "NO_RESPONSE")
