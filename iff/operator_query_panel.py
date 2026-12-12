@@ -5,6 +5,7 @@ import streamlit as st
 from openai import OpenAIError
 from pydantic import ValidationError
 
+from .ai_disclosure import recipient_notice
 from .briefing import BriefUnavailable
 from .briefing_session import BriefLimitReached, BriefSession, SESSION_LIMIT
 from .events import Event
@@ -38,8 +39,8 @@ def render_operator_query(events: Sequence[Event], alerts: Sequence[Alert]) -> N
             st.caption("조회할 이벤트가 없습니다. 공격 재생을 진행하세요.")
             return
         st.caption(
-            "‘질문 조회’에서 외부 요청이 필요하면 입력한 질문을 AI 서비스(기본 OpenAI)로 보냅니다. "
-            "‘예시 답변 보기’는 앱 안에서 처리합니다."
+            "‘질문 조회’에서 외부 요청이 필요하면 입력한 질문을 AI 서비스로 보냅니다. "
+            f"‘예시 답변 보기’는 앱 안에서 처리합니다. {recipient_notice()}"
         )
         initial_question = "" if st.session_state.get("operator_query_notice") else EXAMPLE_QUESTIONS[0]
         st.session_state.setdefault("operator_question", initial_question)

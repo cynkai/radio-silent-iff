@@ -3,6 +3,7 @@ from html import escape
 
 import streamlit as st
 
+from .ai_disclosure import recipient_notice
 from .briefing import Brief, BriefResult, SAMPLE_PATH, build_context, event_id, verify_brief
 from .briefing_session import BriefLimitReached, BriefSession, SESSION_LIMIT
 from .events import Event
@@ -26,8 +27,8 @@ def render_briefing(events: Sequence[Event], alerts: Sequence[Alert], *,
         context = build_context(events, alerts)
         result = session.lookup(context)
         st.caption(
-            "새 브리핑을 AI 서비스(기본 OpenAI)에 요청할 때는 이벤트 ID, 기체 ID, 거절 단계와 "
-            "경보 규칙, 심각도, 근거 이벤트 ID를 보냅니다."
+            "새 브리핑을 AI 서비스에 요청할 때는 이벤트 ID, 기체 ID, 거절 단계와 "
+            f"경보 규칙, 심각도, 근거 이벤트 ID를 보냅니다. {recipient_notice()}"
         )
         st.caption(f"세션 외부 요청 {session.attempts}/{SESSION_LIMIT} · 예시와 캐시 조회는 횟수에서 제외")
         if st.button("브리핑 생성", key=f"{key}_generate"):
