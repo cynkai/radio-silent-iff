@@ -3,6 +3,7 @@ from collections.abc import Callable
 from hashlib import sha256
 from typing import Final
 
+from .ai_disclosure import DisclosedRecipient
 from .briefing import BriefRequest, BriefResult
 
 
@@ -36,8 +37,11 @@ class BriefSession:
     def lookup(self, context: str) -> BriefResult | None:
         return self.results.get(BriefRequest(context).cache_key)
 
-    def request(self, context: str) -> BriefResult:
+    def request(self, context: str, *, disclosed: DisclosedRecipient | None = None) -> BriefResult:
         request = BriefRequest(context)
+        if disclosed is not None:
+            _, service_key = request.cache_key
+            disclosed.check(service_key)
         if request.cache_key not in self.results:
             self.results[request.cache_key] = request.fetch(self.reserve)
         return self.results[request.cache_key]

@@ -135,7 +135,7 @@ def test_clear_question_history_preserves_briefing_and_quota(query_panel: AppTes
     question = "private submitted fixture"
     briefing = app.session_state.brief_session.request("separate briefing fixture")
     app.checkbox(key="unrelated").check().run()
-    with (patch("iff.operator_query._setting", return_value="test-only"),
+    with (patch.dict(os.environ, OPENAI_API_KEY="test-only"),
           patch("iff.operator_query.interpret_question", return_value=empty_filter()) as interpret):
         app.text_input(key="operator_question").set_value(question).run()
         app.button(key="operator_query_submit").click().run()
@@ -153,7 +153,6 @@ def test_clear_question_history_preserves_briefing_and_quota(query_panel: AppTes
         assert not app.code
         session = app.session_state.brief_session
         assert not session.query_results and session.attempts == 1
-        assert session.lookup("separate briefing fixture") == briefing
         interpret.assert_called_once_with(question, service=ANY)
 
         app.button(key="operator_example_submit").click().run()
@@ -165,6 +164,7 @@ def test_clear_question_history_preserves_briefing_and_quota(query_panel: AppTes
         app.button(key="operator_query_submit").click().run()
         assert not app.exception and app.session_state.operator_answer_question == question
         assert app.session_state.brief_session.attempts == interpret.call_count == 2
+    assert session.lookup("separate briefing fixture") == briefing
 
 
 @pytest.mark.usefixtures("isolated_brief_api")

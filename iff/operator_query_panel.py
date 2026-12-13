@@ -5,7 +5,7 @@ import streamlit as st
 from openai import OpenAIError
 from pydantic import ValidationError
 
-from .ai_disclosure import recipient_notice
+from .ai_disclosure import REVIEW_RECIPIENT, RecipientChanged, show_recipient_notice
 from .briefing import BriefUnavailable
 from .briefing_session import BriefLimitReached, BriefSession, SESSION_LIMIT
 from .events import Event
@@ -38,14 +38,16 @@ def render_operator_query(events: Sequence[Event], alerts: Sequence[Alert]) -> N
                 st.info(st.session_state.operator_query_notice)
             st.caption("조회할 이벤트가 없습니다. 공격 재생을 진행하세요.")
             return
-        st.caption(
+        button_key = "operator_query_submit"
+        disclosed = show_recipient_notice(
+            button_key,
             "‘질문 조회’에서 외부 요청이 필요하면 입력한 질문을 AI 서비스로 보냅니다. "
-            f"‘예시 답변 보기’는 앱 안에서 처리합니다. {recipient_notice()}"
+            "‘예시 답변 보기’는 앱 안에서 처리합니다.",
         )
         initial_question = "" if st.session_state.get("operator_query_notice") else EXAMPLE_QUESTIONS[0]
         st.session_state.setdefault("operator_question", initial_question)
         question = st.text_input("질문", key="operator_question", max_chars=500, autocomplete="off").strip()
-        clicked = st.button("질문 조회", key="operator_query_submit", type="primary", disabled=not question)
+        clicked = st.button("질문 조회", key=button_key, type="primary", disabled=not question)
         example = st.selectbox("검증된 캐시 예시 질문", EXAMPLE_QUESTIONS, key="operator_example")
         use_example = st.button("예시 답변 보기", key="operator_example_submit")
         if clicked or use_example:
@@ -53,8 +55,12 @@ def render_operator_query(events: Sequence[Event], alerts: Sequence[Alert]) -> N
             notice = None
             try:
                 with st.spinner("필터 검증 및 로그 조회 중…"):
-                    st.session_state.operator_answer = request_answer(session, requested, events, alerts, example=use_example)
+                    st.session_state.operator_answer = request_answer(
+                        session, requested, events, alerts, example=use_example, disclosed=disclosed,
+                    )
                 st.session_state.operator_answer_question = requested
+            except RecipientChanged:
+                notice = REVIEW_RECIPIENT
             except OfflineQuestionUnavailable:
                 notice = "오프라인에서 이 질문을 조회할 수 없습니다. 목록에서 예시 질문을 고른 뒤 ‘예시 답변 보기’를 누르세요."
             except BriefLimitReached:

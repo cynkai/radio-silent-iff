@@ -3,7 +3,7 @@ from html import escape
 
 import streamlit as st
 
-from .ai_disclosure import recipient_notice
+from .ai_disclosure import REVIEW_RECIPIENT, RecipientChanged, show_recipient_notice
 from .briefing import Brief, BriefResult, BriefUnavailable, SAMPLE_PATH, build_context, event_id, verify_brief
 from .briefing_session import BriefLimitReached, BriefSession, SESSION_LIMIT
 from .events import Event
@@ -26,17 +26,19 @@ def render_briefing(events: Sequence[Event], alerts: Sequence[Alert], *,
         session = st.session_state.brief_session
         context = build_context(events, alerts)
         result = session.lookup(context)
-        st.caption(
+        button_key = f"{key}_generate"
+        disclosed = show_recipient_notice(
+            button_key,
             "새 브리핑을 AI 서비스에 요청할 때는 이벤트 ID, 기체 ID, 거절 단계와 "
-            f"경보 규칙, 심각도, 근거 이벤트 ID를 보냅니다. {recipient_notice()}"
+            "경보 규칙, 심각도, 근거 이벤트 ID를 보냅니다.",
         )
         st.caption(f"세션 외부 요청 {session.attempts}/{SESSION_LIMIT} · 예시와 캐시 조회는 횟수에서 제외")
-        if st.button("브리핑 생성", key=f"{key}_generate"):
+        if st.button("브리핑 생성", key=button_key):
             try:
                 with st.spinner("경보 해석 중…"):
-                    session.request(context)
-            except BriefUnavailable:
-                st.info("AI 설정이 변경됐습니다. 전송 주소를 확인하고 다시 요청하세요.")
+                    session.request(context, disclosed=disclosed)
+            except (RecipientChanged, BriefUnavailable):
+                st.info(REVIEW_RECIPIENT)
                 return
             except BriefLimitReached:
                 st.info(f"세션의 외부 요청 {SESSION_LIMIT}회를 모두 사용했습니다. 캐시된 브리핑은 계속 볼 수 있습니다.")

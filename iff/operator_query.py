@@ -5,6 +5,7 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .ai_client import open_ai_client
+from .ai_disclosure import DisclosedRecipient
 from .ai_settings import AIService, _setting, configured_service
 from .briefing import BriefUnavailable, event_id
 from .briefing_session import BriefSession
@@ -138,10 +139,12 @@ def interpret_question(question: str, *, service: AIService | None = None) -> Qu
 
 
 def request_answer(session: BriefSession, question: str, events: Sequence[Event], alerts: Sequence[Alert], *,
-                   example: bool = False) -> QueryAnswer:
+                   example: bool = False, disclosed: DisclosedRecipient | None = None) -> QueryAnswer:
     question = _normalize_question(question)
     service = None if example else query_service()
     service_key = service.cache_key if service else None
+    if disclosed is not None:
+        disclosed.check(service_key)
     context = json.dumps({"kind": "operator_query", "question": question, "service": service_key,
                           "events": sorted(event.to_json() for event in events), "alerts": list(alerts)}, sort_keys=True)
 
