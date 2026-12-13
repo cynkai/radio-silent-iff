@@ -133,8 +133,9 @@ def test_offline_examples_derive_current_logs_without_network(logs):
     assert session.attempts == 0 and len(session.query_results) == 3
 
 
-def test_query_app_calls_only_on_click():
-    with patch("iff.operator_query._setting", return_value="test"), patch("iff.operator_query.interpret_question", return_value=empty_filter(rule="R3")) as interpret:
+def test_query_app_calls_only_on_click(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    with patch("iff.operator_query.interpret_question", return_value=empty_filter(rule="R3")) as interpret:
         app = AppTest.from_file(Path(__file__).resolve().parents[1] / "app.py", default_timeout=30).run()
         interpret.assert_not_called()
         app.button(key="operator_query_submit").click().run()
@@ -160,12 +161,12 @@ def assert_query_failure(app: AppTest, category: str) -> None:
     assert len(app.code) == 0
 
 
-def test_answer_labels_the_submitted_question_as_plain_text(query_panel: AppTest) -> None:
+def test_answer_labels_the_submitted_question_as_plain_text(query_panel: AppTest, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
     question = "초안 **v2**와 `v1`의 차이?"
     draft = "다음 질문"
     label = f"조회한 질문 · {question}"
-    with (patch("iff.operator_query._setting", return_value="test-only"),
-          patch("iff.operator_query.interpret_question", return_value=empty_filter()) as interpret):
+    with patch("iff.operator_query.interpret_question", return_value=empty_filter()) as interpret:
         query_panel.text_input(key="operator_question").set_value(question).run()
         query_panel.button(key="operator_query_submit").click().run()
         assert label in [item.value for item in query_panel.text]
@@ -198,10 +199,12 @@ def test_offline_query_failure_persists_until_example_recovery(query_panel: AppT
 
 
 @pytest.mark.usefixtures("isolated_brief_api")
-def test_query_quota_notice_does_not_call_provider(query_panel: AppTest) -> None:
+def test_query_quota_notice_does_not_call_provider(query_panel: AppTest, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
     app = query_panel
     app.session_state.brief_session.attempts = 5
-    with patch("iff.operator_query._setting", return_value="test-only"), patch("iff.operator_query.open_ai_client") as sdk:
+    with patch("iff.operator_query.open_ai_client") as sdk:
+        app.run()
         app.button(key="operator_query_submit").click().run()
     assert_query_failure(app, "외부 요청 5회")
     assert app.session_state.brief_session.attempts == 5
@@ -215,10 +218,12 @@ def test_query_quota_notice_does_not_call_provider(query_panel: AppTest) -> None
     (ValidationError.from_exception_data("RAW_PROVIDER_SENTINEL", []), "응답을 조회 조건으로"),
 ], ids=["provider", "incomplete", "invalid"])
 def test_query_provider_failure_notice(
-    query_panel: AppTest, error: OpenAIError | BriefUnavailable | ValidationError, category: str,
+    query_panel: AppTest, monkeypatch: pytest.MonkeyPatch, error: OpenAIError | BriefUnavailable | ValidationError,
+    category: str,
 ) -> None:
-    with (patch("iff.operator_query._setting", return_value="test-only"),
-          patch("iff.operator_query.interpret_question", side_effect=error) as interpret):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    with patch("iff.operator_query.interpret_question", side_effect=error) as interpret:
+        query_panel.run()
         query_panel.button(key="operator_query_submit").click().run()
     assert_query_failure(query_panel, category)
     assert query_panel.session_state.brief_session.attempts == 1
