@@ -1,4 +1,5 @@
 import json
+import unicodedata
 from collections.abc import Sequence
 from typing import Literal, Self
 
@@ -102,11 +103,15 @@ class OfflineQuestionUnavailable(BriefUnavailable):
     """The question needs an external request while operating offline."""
 
 
+def has_question_text(question: str) -> bool:
+    # Ignore control and format characters for emptiness only. Joiners can be part of real text.
+    return any(not char.isspace() and unicodedata.category(char) not in {"Cc", "Cf"} for char in question)
+
+
 def _normalize_question(question: str) -> str:
-    question = question.strip()
-    if not question:
+    if not has_question_text(question):
         raise BriefUnavailable("질문을 입력하세요.")
-    return question
+    return question.strip()
 
 
 def query_service() -> AIService | None:
