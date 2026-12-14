@@ -55,6 +55,11 @@ def open_ai_client(api_key: str, *, expected_url: httpx.URL | None = None) -> It
         raise OpenAIError("AI request blocked because the configured destination is unavailable")
     with DefaultHttpxClient() as http_client:
         client = OpenAI(api_key=key, base_url=url, timeout=20.0, max_retries=0, http_client=http_client)
+        # The pinned SDK merges OPENAI_CUSTOM_HEADERS even with default_headers={}.
+        # Discard inherited headers on this client before HTTPX encodes them.
+        client._custom_headers = {}
+        client.organization = None
+        client.project = None
         configured_origin = _origin(url)
 
         def check_origin(request: httpx.Request) -> None:

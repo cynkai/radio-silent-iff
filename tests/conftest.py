@@ -9,9 +9,11 @@ from iff import briefing
 
 @pytest.fixture(autouse=True)
 def isolate_local_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    monkeypatch.delenv("OPENAI_MODEL", raising=False)
-    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
+    for name in (
+        "OPENAI_API_KEY", "OPENAI_MODEL", "OPENAI_BASE_URL", "OPENAI_CUSTOM_HEADERS",
+        "OPENAI_ORG_ID", "OPENAI_PROJECT_ID", "OPENAI_ADMIN_KEY", "OPENAI_WEBHOOK_SECRET",
+    ):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(st, "secrets", {})
 
 
