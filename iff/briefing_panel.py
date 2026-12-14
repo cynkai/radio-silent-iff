@@ -4,7 +4,7 @@ from html import escape
 import streamlit as st
 
 from .ai_disclosure import REVIEW_RECIPIENT, RecipientChanged, show_recipient_notice
-from .briefing import Brief, BriefResult, BriefUnavailable, SAMPLE_PATH, build_context, event_id, verify_brief
+from .briefing import BriefResult, BriefUnavailable, build_context, event_id, verify_brief
 from .briefing_session import BriefLimitReached, BriefSession, SESSION_LIMIT
 from .events import Event
 from .rule_engine import Alert
@@ -50,12 +50,16 @@ def render_briefing(events: Sequence[Event], alerts: Sequence[Alert], *,
             if not show_example:
                 st.caption("브리핑 생성 버튼을 누르면 현재 결과를 해석합니다.")
                 return
-            result = BriefResult(Brief.model_validate_json(SAMPLE_PATH.read_text(encoding="utf-8")), True)
+            result = BriefResult.example()
+        if result.generation_failed:
+            st.warning("AI 브리핑 생성에 실패해 예시를 표시합니다. "
+                       "같은 입력과 설정으로 다시 조회하면 추가 요청 없이 이 예시를 보여 줍니다.")
         verified = verify_brief(result.brief, events, alerts)
-        st.markdown('<span class="console-badge neutral">LLM 생성 · 판정에 관여하지 않음 · '
+        source = "캐시된 예시" if result.cached_example else "LLM 생성"
+        st.markdown(f'<span class="console-badge neutral">{source} · 판정에 관여하지 않음 · '
                     f'근거 검증 {verified.passed}/{verified.total} 통과</span>', unsafe_allow_html=True)
         if result.cached_example:
-            st.caption("캐시된 예시 · seed=42 전체 기록으로 만든 오프라인 예시입니다. "
+            st.caption("seed=42 전체 기록으로 만든 오프라인 예시입니다. "
                        "현재 표시 로그로 근거를 다시 검증했습니다.")
         st.caption("요약·권고는 해석이며 근거 검증 집계에 포함되지 않습니다.")
         st.text(result.brief.summary)

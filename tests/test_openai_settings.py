@@ -105,6 +105,36 @@ def test_sdk_uses_endpoint_validated_before_transport_opens(monkeypatch: pytest.
         assert str(client.base_url) == "https://original.invalid/v1/"
 
 
+@pytest.mark.parametrize("ambient", ["shell-fixture", "모의"], ids=["ascii", "non-ascii"])
+def test_both_requests_ignore_ambient_sdk_headers(monkeypatch: pytest.MonkeyPatch, ambient: str) -> None:
+    monkeypatch.setenv("no_proxy", "*")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://ai.invalid/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", "shell-key")
+    monkeypatch.setattr(briefing.st, "secrets", {"OPENAI_API_KEY": "selected-key"})
+    monkeypatch.setenv("OPENAI_ORG_ID", ambient)
+    monkeypatch.setenv("OPENAI_PROJECT_ID", ambient)
+    monkeypatch.setenv("OPENAI_CUSTOM_HEADERS", f"Authorization: Bearer override\nX-Fixture: {ambient}")
+
+    session = BriefSession()
+    brief = briefing.Brief(summary="fixture", findings=[], recommendations=[])
+    responses = [
+        httpx.Response(200, json={"choices": [{
+            "finish_reason": "stop", "message": {"role": "assistant", "content": result.model_dump_json()},
+        }]})
+        for result in (brief, empty_filter())
+    ]
+    with patch.object(httpx.HTTPTransport, "handle_request", side_effect=responses) as send:
+        assert session.request("{}").brief == brief
+        assert not request_answer(session, "fixture", [], []).offline
+    assert send.call_count == 2
+    for call in send.call_args_list:
+        headers = call.args[0].headers
+        assert headers["Authorization"] == "Bearer selected-key"
+        assert "X-Fixture" not in headers
+        assert "OpenAI-Organization" not in headers
+        assert "OpenAI-Project" not in headers
+
+
 @pytest.mark.parametrize(("name", "invalid"), [("OPENAI_BASE_URL", ""), ("OPENAI_API_KEY", "fixture–key")])
 def test_correcting_setting_in_same_session_restores_live_results(
     monkeypatch: pytest.MonkeyPatch, name: str, invalid: str,

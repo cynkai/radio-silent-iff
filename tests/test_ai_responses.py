@@ -34,7 +34,8 @@ def test_malformed_brief_reuses_the_fallback_across_sessions(content_type: str, 
     session, reader = BriefSession(), BriefSession()
     with patch.object(httpx.HTTPTransport, "handle_request", return_value=response) as send:
         result = session.request("{}")
-        assert result.cached_example and "private" not in result.brief.summary
+        assert result.cached_example and result.generation_failed
+        assert "private" not in repr(result)
         assert session.request("{}") == reader.request("{}") == result
         assert session.attempts == send.call_count == 1
         assert reader.attempts == 0
@@ -76,3 +77,4 @@ def test_only_complete_non_refused_briefs_are_accepted(
         result = BriefSession().request("{}")
     assert (result.brief == brief) is accepted
     assert result.cached_example is not accepted
+    assert result.generation_failed is not accepted

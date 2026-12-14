@@ -55,6 +55,12 @@ class Verification:
 class BriefResult:
     brief: Brief
     cached_example: bool
+    generation_failed: bool = False
+
+    @classmethod
+    def example(cls, *, generation_failed: bool = False) -> "BriefResult":
+        brief = Brief.model_validate_json(SAMPLE_PATH.read_text(encoding="utf-8"))
+        return cls(brief, cached_example=True, generation_failed=generation_failed)
 
 
 def event_id(event: Event) -> str:
@@ -135,7 +141,7 @@ def _cached_brief(
     try:
         return BriefResult(generate_brief(_context, service=service), False)
     except (OpenAIError, BriefUnavailable, ValidationError):
-        return BriefResult(Brief.model_validate_json(SAMPLE_PATH.read_text(encoding="utf-8")), True)
+        return BriefResult.example(generation_failed=True)
 
 
 class BriefRequest:
@@ -149,7 +155,7 @@ class BriefRequest:
     def fetch(self, reserve_attempt: Callable[[], None] | None = None) -> BriefResult:
         context_hash, service_key = self.cache_key
         if service_key is None:
-            return BriefResult(Brief.model_validate_json(SAMPLE_PATH.read_text(encoding="utf-8")), True)
+            return BriefResult.example()
         return _cached_brief(context_hash, service_key, self.context, reserve_attempt)
 
 
