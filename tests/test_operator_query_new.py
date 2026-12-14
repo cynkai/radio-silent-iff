@@ -14,7 +14,11 @@ from iff.events import to_dicts
 from iff.operator_query import (AnswerSentence, EXAMPLE_QUESTIONS, build_answer,
                                 empty_filter, interpret_question, request_answer, select_events, verify_answer)
 
-BLANK_QUESTIONS = ("", " \t\n", "\u00a0\u2003\u3000", "\u200b", "\ufeff", " \u200e\u200f\t", "\x00\u200d\u2060")
+BLANK_QUESTIONS = (
+    "", " \t\n", "\u00a0\u2003\u3000", "\u200b", "\ufeff", " \u200e\u200f\t", "\x00\u200d\u2060",
+    "\u3164", "\uffa0", "\u115f\u1160", "\u2800", " \u034f\u200b", "\u180b\u180c\u180d\u180f",
+    "\ufe00\ufe0f", "\U000e0100\U000e01ef",
+)
 
 
 @pytest.fixture
@@ -84,7 +88,7 @@ def test_question_input_ignores_invisible_only_drafts_but_preserves_unicode(
         interpret.assert_not_called()
         assert app.session_state.brief_session.attempts == 0
 
-        question = "개발자 👩\u200d💻의 cafe\u0301?"
+        question = "개발자 👩\u200d💻의 cafe\u0301? \u3164☕\ufe0f \u2800字\U000e0100"
         app.text_input(key="operator_question").set_value(question).run()
         app.button(key="operator_query_submit").click().run()
         assert not app.exception and app.session_state.operator_query_result.question == question
