@@ -1,4 +1,5 @@
 from pathlib import Path
+from traceback import format_exception
 from unittest.mock import ANY, MagicMock, patch
 
 import httpx
@@ -91,6 +92,26 @@ def test_client_rejects_undisclosed_recipient_before_opening_transport(monkeypat
             pytest.fail("client accepted an undisclosed recipient")
         transport.assert_not_called()
     assert "private-fixture" not in str(error.value)
+
+
+@pytest.mark.parametrize(("name", "value"), [
+    ("SSL_CERT_FILE", "private-fixture.pem"),
+    ("https_proxy", "unsupported://private-fixture.invalid"),
+    ("https_proxy", "https://proxy.invalid:private-fixture"),
+], ids=["missing-certificate", "proxy-scheme", "proxy-port"])
+def test_transport_setup_errors_hide_local_settings(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str, value: str,
+) -> None:
+    monkeypatch.setenv("no_proxy", "localhost")
+    monkeypatch.setenv(name, str(tmp_path / value) if name == "SSL_CERT_FILE" else value)
+    with pytest.raises(OpenAIError) as error, open_ai_client("test-only"):
+        pytest.fail("client ignored invalid transport settings")
+    assert "private-fixture" not in "".join(format_exception(error.value))
+
+
+def test_client_does_not_relabel_caller_errors_as_setup_failures() -> None:
+    with pytest.raises(ValueError, match="caller error"), open_ai_client("test-only"):
+        raise ValueError("caller error")
 
 
 def test_sdk_uses_endpoint_validated_before_transport_opens(monkeypatch: pytest.MonkeyPatch) -> None:

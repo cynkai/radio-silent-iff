@@ -53,7 +53,12 @@ def open_ai_client(api_key: str, *, expected_url: httpx.URL | None = None) -> It
     url = configured_base_url()
     if url is None or (expected_url is not None and url != expected_url):
         raise OpenAIError("AI request blocked because the configured destination is unavailable")
-    with DefaultHttpxClient() as http_client:
+    try:
+        transport = DefaultHttpxClient()
+    except (OSError, ValueError, httpx.InvalidURL, ImportError):
+        # Certificate and proxy setup errors can include local paths or credentials.
+        raise OpenAIError("Could not initialize the AI connection") from None
+    with transport as http_client:
         client = OpenAI(api_key=key, base_url=url, timeout=20.0, max_retries=0, http_client=http_client)
         # The pinned SDK merges OPENAI_CUSTOM_HEADERS even with default_headers={}.
         # Discard inherited headers on this client before HTTPX encodes them.

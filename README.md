@@ -270,6 +270,7 @@ OPENAI_MODEL = "gpt-4o-mini"
 
 Secrets 파일이 없거나 정상적으로 읽은 설정에 해당 항목이 없으면 같은 이름의 환경변수를 사용합니다.
 브리핑과 질문은 앱에서 선택한 API 키로 인증합니다. 호스트의 `OPENAI_CUSTOM_HEADERS`, `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID`는 요청에 포함하지 않습니다.
+인증서 파일이나 프록시 설정 때문에 연결을 준비할 수 없으면 해당 요청을 중단합니다. 화면에는 로컬 경로나 프록시 주소를 표시하지 않습니다.
 설정 파일을 읽을 수 없거나 TOML 문법이 잘못되면 OpenAI 호출을 중단합니다. 오프라인 예시는 계속 볼 수 있습니다.
 호스트에 설정된 API 키를 이 앱에서만 끄려면 Secrets에 `OPENAI_API_KEY = ""`를 지정하세요.
 빈 키, 문자열이 아닌 키, 이전 예시 값 `YOUR_API_KEY`는 브리핑과 질문 조회 모두에서 오프라인으로 처리합니다.
@@ -309,7 +310,7 @@ python3 -m pytest -q
 GitHub Actions는 `main` 대상 PR과 `main` 푸시마다 키 우선순위와 오프라인 처리를 검사하고, `git add --all`이 비밀 설정과 편집기 복사본을 제외하는지 확인합니다. 대시보드에서는 첫 실행의 사용 통계·이메일 안내 설정, 오류 세부 정보 보호, AI 요청 전 전송 안내, 세션 질문 기록 삭제를 확인합니다.
 로컬에서도 실제 키 없이 `python3 -m pytest -q tests/test_openai_settings.py tests/test_credential_gitignore.py tests/test_streamlit_privacy.py`로 같은 검사를 실행할 수 있습니다.
 가상환경을 활성화하면 저장소 밖에서도 `pytest -q /path/to/radio-silent-iff/tests`처럼 테스트 경로를 지정해 전체 검사를 실행할 수 있습니다.
-테스트는 개인 Streamlit 비밀 설정과 셸의 OpenAI 인증 정보, 모델, 서버 주소, 추가 헤더 설정을 기본적으로 격리합니다. 키 우선순위를 검사할 때는 테스트용 값과 임시 파일을 사용합니다.
+테스트는 개인 Streamlit 비밀 설정과 셸의 OpenAI 인증 정보, 모델, 서버 주소, 추가 헤더 설정을 기본적으로 격리합니다. 모의 HTTP 요청도 호스트의 인증서 경로나 프록시 환경변수에 의존하지 않습니다. 키 우선순위를 검사할 때는 테스트용 값과 임시 파일을 사용합니다.
 
 ## 근거 검증형 운용자 질문
 
