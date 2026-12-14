@@ -124,8 +124,11 @@ with tab1:
         render_kpis(visible_events, alerts)
     render_radar_detail(visible_events)
     render_feed(visible_events, alerts)
-    render_briefing(visible_events, alerts)
+    # Keep the briefing first on screen, but read the shared count after a question can spend it.
+    briefing_slot = st.container()
     render_operator_query(visible_events, alerts)
+    with briefing_slot:
+        render_briefing(visible_events, alerts)
     with st.expander("표시 중인 원본 기록", expanded=False):
         events = visible_events
         for event in events:

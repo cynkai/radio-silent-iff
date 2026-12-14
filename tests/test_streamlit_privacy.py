@@ -33,12 +33,17 @@ def test_credentials_are_isolated() -> None:
     assert os.getenv("OPENAI_API_KEY") is None
     assert os.getenv("OPENAI_MODEL") is None
     assert os.getenv("OPENAI_BASE_URL") is None
+    for key in ("SSL_CERT_FILE", "SSL_CERT_DIR", "HTTP_PROXY", "https_proxy", "ALL_PROXY", "no_proxy"):
+        assert os.getenv(key) is None
 ''', encoding="utf-8")
     env = {key: os.environ[key] for key in ("PATH", "SYSTEMROOT") if key in os.environ}
     env.update(
         HOME=str(home), USERPROFILE=str(home), PYTHONPATH=os.pathsep.join(sys.path),
         PYTEST_DISABLE_PLUGIN_AUTOLOAD="1", OPENAI_API_KEY="host-fixture", OPENAI_MODEL="host-model",
         OPENAI_BASE_URL="https://host-fixture.invalid/v1",
+        SSL_CERT_FILE="missing.pem", SSL_CERT_DIR="missing",
+        HTTP_PROXY="http://proxy.invalid", https_proxy="http://proxy.invalid",
+        ALL_PROXY="http://proxy.invalid", no_proxy="host-fixture.invalid",
         HOME_TEST_SECRET="original-fixture", PROJECT_TEST_SECRET="original-fixture",
     )
     result = subprocess.run(
