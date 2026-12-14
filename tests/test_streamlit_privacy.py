@@ -145,15 +145,16 @@ def test_clear_question_history_preserves_briefing_and_quota(query_panel: AppTes
         app.text_input(key="operator_question").set_value(question).run()
         app.button(key="operator_query_submit").click().run()
         app.text_input(key="operator_question").set_value("private draft fixture").run()
-        assert app.session_state.operator_answer_question == question
+        assert app.session_state.operator_query_result.question == question
         assert app.session_state.brief_session.query_results
 
         app.button(key="operator_query_clear").click().run()
         app.run()
         assert not app.exception and app.checkbox(key="unrelated").value
         assert app.text_input(key="operator_question").value == ""
-        assert "operator_answer" not in app.session_state
-        assert "operator_answer_question" not in app.session_state
+        assert app.session_state.operator_query_result.answer is None
+        assert app.session_state.operator_query_result.question is None
+        assert question not in repr(app.session_state)
         assert all(question not in item.value for item in app.text)
         assert not app.code
         session = app.session_state.brief_session
@@ -161,13 +162,13 @@ def test_clear_question_history_preserves_briefing_and_quota(query_panel: AppTes
         interpret.assert_called_once_with(question, service=ANY)
 
         app.button(key="operator_example_submit").click().run()
-        assert not app.exception and app.session_state.operator_answer.offline
+        assert not app.exception and app.session_state.operator_query_result.answer.offline
         assert app.session_state.brief_session.attempts == 1
         interpret.assert_called_once_with(question, service=ANY)
 
         app.text_input(key="operator_question").set_value(question).run()
         app.button(key="operator_query_submit").click().run()
-        assert not app.exception and app.session_state.operator_answer_question == question
+        assert not app.exception and app.session_state.operator_query_result.question == question
         assert app.session_state.brief_session.attempts == interpret.call_count == 2
     assert session.lookup("separate briefing fixture") == briefing
 
@@ -231,5 +232,5 @@ def test_question_display_tracks_the_configured_endpoint(
         assert not app.exception and all(question not in item.value for item in app.text)
         assert all(json.loads(item.value)["time_min_ns"] != 101 for item in app.code)
         app.button(key="operator_example_submit").click().run()
-        assert not app.exception and app.session_state.operator_answer.offline
+        assert not app.exception and app.session_state.operator_query_result.answer.offline
         assert app.session_state.brief_session.attempts == interpret.call_count == 2

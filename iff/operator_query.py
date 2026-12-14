@@ -135,7 +135,10 @@ def interpret_question(question: str, *, service: AIService | None = None) -> Qu
 
 
 def request_answer(session: BriefSession, question: str, events: Sequence[Event], alerts: Sequence[Alert], *,
-                   example: bool = False, disclosed: DisclosedRecipient | None = None) -> QueryAnswer:
+                   example: bool = False, disclosed: DisclosedRecipient | None = None,
+                   generation: int | None = None) -> QueryAnswer:
+    if generation is None:
+        generation = session.query_generation
     question = _normalize_question(question)
     service = None if example else query_service()
     service_key = service.cache_key if service else None
@@ -153,4 +156,5 @@ def request_answer(session: BriefSession, question: str, events: Sequence[Event]
             filters = interpret_question(question, service=service)
         return build_answer(filters, events, alerts, offline=service is None, service_key=service_key).model_dump_json()
 
-    return QueryAnswer.model_validate_json(session.request_query(context, generate, service_key=service_key))
+    result = session.request_query(context, generate, service_key=service_key, generation=generation)
+    return QueryAnswer.model_validate_json(result)
