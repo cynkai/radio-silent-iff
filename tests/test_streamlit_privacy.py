@@ -236,7 +236,7 @@ def test_clear_question_history_after_error_with_no_events(query_panel: AppTest)
 
     assert not app.exception
     assert app.text_input(key="operator_question").value == ""
-    assert not any("이 질문을 조회할 수 없습니다" in item.value for item in app.info)
+    assert not app.info
     assert not app.session_state.brief_session.query_results
     assert app.session_state.brief_session.attempts == 0
 
