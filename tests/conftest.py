@@ -1,3 +1,4 @@
+import os
 from collections.abc import Iterator
 
 import pytest
@@ -15,9 +16,10 @@ def isolate_local_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
         "SSL_CERT_FILE", "SSL_CERT_DIR",
     ):
         monkeypatch.delenv(name, raising=False)
-    for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"):
-        monkeypatch.delenv(name, raising=False)
-        monkeypatch.delenv(name.lower(), raising=False)
+    # urllib also recognizes mixed-case proxy names on case-sensitive systems.
+    for name in tuple(os.environ):
+        if name.lower() in {"http_proxy", "https_proxy", "all_proxy", "no_proxy"}:
+            monkeypatch.delenv(name)
     monkeypatch.setattr(st, "secrets", {})
 
 
