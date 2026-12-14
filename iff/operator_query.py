@@ -4,10 +4,10 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from .ai_client import open_ai_client
+from .ai_client import BriefUnavailable, open_ai_client, request_completion_text
 from .ai_disclosure import DisclosedRecipient
 from .ai_settings import AIService, _setting, configured_service
-from .briefing import BriefUnavailable, event_id
+from .briefing import event_id
 from .briefing_session import BriefSession
 from .events import Event
 from .rule_engine import Alert
@@ -119,7 +119,8 @@ def interpret_question(question: str, *, service: AIService | None = None) -> Qu
     if service is None:
         raise OfflineQuestionUnavailable("AI service unavailable")
     with open_ai_client(service.api_key, expected_url=service.base_url) as client:
-        response = client.chat.completions.create(
+        content = request_completion_text(
+            client,
             model=service.model,
             messages=[{"role": "system", "content": (
                 "질문을 이벤트 조회 JSON 필터로만 변환하라. 답변이나 판정을 생성하지 마라. "
@@ -130,12 +131,7 @@ def interpret_question(question: str, *, service: AIService | None = None) -> Qu
                 {"role": "user", "content": question}],
             response_format={"type": "json_schema", "json_schema": {
                 "name": "event_filter", "strict": True, "schema": QueryFilter.model_json_schema()}})
-    if not response.choices or response.choices[0].finish_reason != "stop":
-        raise BriefUnavailable("Incomplete filter")
-    message = response.choices[0].message
-    if message.refusal or not message.content:
-        raise BriefUnavailable("Filter refused")
-    return QueryFilter.model_validate_json(message.content)
+    return QueryFilter.model_validate_json(content)
 
 
 def request_answer(session: BriefSession, question: str, events: Sequence[Event], alerts: Sequence[Alert], *,

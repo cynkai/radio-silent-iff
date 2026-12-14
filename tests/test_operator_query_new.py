@@ -1,6 +1,7 @@
 from pathlib import Path
 from unittest.mock import ANY, MagicMock, patch
 
+import httpx
 import pytest
 from openai import OpenAIError
 from pydantic import ValidationError
@@ -33,7 +34,7 @@ def test_filter_schema_rejects_invalid_fields(changes):
 
 
 def test_mocked_filter_conversion():
-    response = MagicMock()
+    response = MagicMock(choices=[MagicMock()])
     response.choices[0].finish_reason = "stop"
     response.choices[0].message.refusal = None
     response.choices[0].message.content = empty_filter(bearing_min=190., bearing_max=210.).model_dump_json()
@@ -196,6 +197,42 @@ def test_offline_query_failure_persists_until_example_recovery(query_panel: AppT
     assert any("brief-finding" in item.value for item in app.markdown)
     assert len(app.code) == 1 and app.session_state.brief_session.attempts == 0
     sdk.assert_not_called()
+
+
+def test_malformed_gateway_response_clears_prior_answer_until_example_recovery(
+    query_panel: AppTest, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("no_proxy", "*")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://gateway.invalid/v1")
+    app = query_panel
+    valid = httpx.Response(200, json={
+        "id": "fixture", "object": "chat.completion", "model": "fixture", "created": 1,
+        "choices": [{"index": 0, "finish_reason": "stop",
+                     "message": {"role": "assistant", "content": empty_filter().model_dump_json()}}],
+    })
+    malformed = httpx.Response(
+        200, text="<html>RAW_PROVIDER_SENTINEL</html>", headers={"content-type": "text/html"},
+    )
+    with patch.object(httpx.HTTPTransport, "handle_request", side_effect=[valid, malformed]) as transport:
+        app.text_input(key="operator_question").set_value("previous question").run()
+        app.button(key="operator_query_submit").click().run()
+        assert app.session_state.operator_answer_question == "previous question" and app.code
+        cached = dict(app.session_state.brief_session.query_results)
+
+        app.text_input(key="operator_question").set_value("next question").run()
+        app.button(key="operator_query_submit").click().run()
+        assert_query_failure(app, "응답")
+        assert "예시 답변 보기" in app.info[0].value and not app.text
+        assert "operator_answer" not in app.session_state and "operator_answer_question" not in app.session_state
+        assert app.session_state.brief_session.query_results == cached
+        app.checkbox(key="unrelated").check().run()
+        assert_query_failure(app, "응답")
+        assert not app.text
+
+        app.button(key="operator_example_submit").click().run()
+        assert not app.exception and not app.info and app.session_state.operator_answer.offline
+        assert app.session_state.brief_session.attempts == transport.call_count == 2
 
 
 @pytest.mark.usefixtures("isolated_brief_api")

@@ -33,7 +33,7 @@ def test_mocked_response_passes_and_does_not_mutate_logs(logs, monkeypatch):
     before = deepcopy((events, alerts))
     monkeypatch.setenv("OPENAI_API_KEY", "test-only")
     monkeypatch.setenv("OPENAI_MODEL", "configured-test-model")
-    response = MagicMock()
+    response = MagicMock(choices=[MagicMock()])
     response.choices[0].finish_reason = "stop"
     response.choices[0].message.refusal = None
     response.choices[0].message.content = valid_brief(events, alerts).model_dump_json()
@@ -86,7 +86,7 @@ def test_offline_briefs_across_six_contexts_are_free(attempts: int) -> None:
 def test_session_cache_tracks_configuration_changes(monkeypatch: pytest.MonkeyPatch) -> None:
     session = BriefSession()
     context = "{}"
-    response = MagicMock()
+    response = MagicMock(choices=[MagicMock()])
     response.choices[0].finish_reason = "stop"
     response.choices[0].message.refusal = None
     generated_results = []
@@ -149,7 +149,7 @@ def test_process_cached_brief_only_charges_generating_session(
 
 def test_malformed_model_json_uses_sample(logs, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "test-only")
-    response = MagicMock()
+    response = MagicMock(choices=[MagicMock()])
     response.choices[0].finish_reason = "stop"
     response.choices[0].message.refusal = None
     response.choices[0].message.content = '{"summary": "missing findings"}'

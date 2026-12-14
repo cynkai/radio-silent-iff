@@ -68,7 +68,7 @@ def render_operator_query(events: Sequence[Event], alerts: Sequence[Alert]) -> N
             except OpenAIError:
                 notice = "OpenAI 요청에 실패했습니다. ‘예시 답변 보기’로 오프라인 예시를 확인할 수 있습니다."
             except (BriefUnavailable, ValidationError):
-                notice = "모델 응답을 조회 조건으로 해석할 수 없습니다. 질문을 바꿔 다시 조회하거나 예시 답변을 확인하세요."
+                notice = "모델 응답을 조회 조건으로 해석할 수 없습니다. 다시 조회하거나 ‘예시 답변 보기’를 선택하세요."
             st.session_state.operator_query_notice = notice
             if notice:
                 st.session_state.pop("operator_answer", None)
