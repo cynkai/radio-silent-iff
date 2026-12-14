@@ -3,6 +3,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from hashlib import sha256
 from html import escape
+from typing import Literal
 
 import streamlit as st
 from openai import OpenAIError
@@ -23,11 +24,29 @@ class _QueryResult:
     answer: QueryAnswer | None = None
     records_key: str | None = None
     notice: str | None = None
+    notice_scope: Literal["request", "session", "clear"] = "request"
+    service_key: str | None = None
 
 
 def _records_key(events: Sequence[Event], alerts: Sequence[Alert]) -> str:
     records = json.dumps(query_records(events, alerts), sort_keys=True)
     return sha256(records.encode()).hexdigest()
+
+
+def _show_previous_notice(result: _QueryResult, events: Sequence[Event], alerts: Sequence[Alert]) -> None:
+    # A session may still hold a notice from before its scope was recorded.
+    scope = getattr(result, "notice_scope", None)
+    if scope is None or scope == "clear":
+        return
+    if scope == "request":
+        service = query_service()
+        if result.service_key != (service.cache_key if service else None):
+            st.info("AI 설정이 변경되어 이전 조회 안내를 숨겼습니다. 질문을 다시 조회하거나 예시 답변을 선택하세요.")
+            return
+        if result.records_key != _records_key(events, alerts):
+            st.info("표시 중인 기록이 바뀌어 이전 조회 안내를 숨겼습니다. 질문을 다시 조회하거나 예시 답변을 선택하세요.")
+            return
+    st.info(result.notice)
 
 
 def _remember_inputs() -> None:
@@ -40,7 +59,9 @@ def _clear_question_history() -> None:
     st.session_state.operator_question = ""
     st.session_state.operator_example = EXAMPLE_QUESTIONS[0]
     _remember_inputs()
-    st.session_state.operator_query_result = _QueryResult(notice="이 세션의 질문 기록을 지웠습니다.")
+    st.session_state.operator_query_result = _QueryResult(
+        notice="이 세션의 질문 기록을 지웠습니다.", notice_scope="clear",
+    )
 
 
 def _submit_question(session: BriefSession, question: str, events: Sequence[Event], alerts: Sequence[Alert], *,
@@ -48,7 +69,7 @@ def _submit_question(session: BriefSession, question: str, events: Sequence[Even
     # Each submission owns its display object. A clear or newer click detaches it.
     if generation != session.query_generation:
         return None
-    result = _QueryResult(notice="질문을 조회하고 있습니다.")
+    result = _QueryResult(notice="질문을 조회하고 있습니다.", service_key=disclosed.service_key)
     st.session_state.operator_query_result = result
     result.records_key = _records_key(events, alerts)
     try:
@@ -58,9 +79,12 @@ def _submit_question(session: BriefSession, question: str, events: Sequence[Even
         return None
     except RecipientChanged:
         result.notice = REVIEW_RECIPIENT
+        result.notice_scope = "session"
     except OfflineQuestionUnavailable:
-        result.notice = "오프라인에서 이 질문을 조회할 수 없습니다. 목록에서 예시 질문을 고른 뒤 ‘예시 답변 보기’를 누르세요."
+        result.service_key = None
+        result.notice = "직전 질문은 오프라인에서 조회할 수 없었습니다. 목록에서 예시 질문을 고른 뒤 ‘예시 답변 보기’를 누르세요."
     except BriefLimitReached:
+        result.notice_scope = "session"
         result.notice = f"이 세션의 외부 요청 {SESSION_LIMIT}회를 모두 사용했습니다. 캐시된 질문이나 예시 답변은 계속 조회할 수 있습니다."
     except QueryNotCompleted:
         result.notice = "같은 질문의 조회가 완료되지 않았습니다. 다시 조회하거나 예시 답변을 선택하세요."
@@ -117,7 +141,10 @@ def render_operator_query(events: Sequence[Event], alerts: Sequence[Alert]) -> N
                 return
         st.caption(f"브리핑과 공유하는 세션 요청 {session.attempts}/{SESSION_LIMIT} · 같은 서버·모델·질문·로그는 캐시 재사용")
         if result.notice:
-            st.info(result.notice)
+            if submitted or cleared:
+                st.info(result.notice)
+            else:
+                _show_previous_notice(result, events, alerts)
             return
         answer = result.answer
         if answer is not None and not answer.offline:

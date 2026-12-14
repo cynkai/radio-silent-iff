@@ -53,6 +53,93 @@ def test_previous_answer_only_appears_with_its_records(
         assert app.session_state.brief_session.attempts == interpret.call_count == (0 if example else 2)
 
 
+@pytest.mark.parametrize(("initial_key", "setting", "value"), [
+    ("", "OPENAI_API_KEY", "test-only"),
+    ("test-only", "OPENAI_API_KEY", ""),
+    ("test-only", "OPENAI_MODEL", "another-model"),
+    ("test-only", "OPENAI_BASE_URL", "https://fixture.invalid/v1?tenant=private-route"),
+], ids=["enabled", "disabled", "changed-model", "changed-route"])
+def test_failed_question_notice_tracks_service_settings(
+    query_panel: AppTest, monkeypatch: pytest.MonkeyPatch, initial_key: str, setting: str, value: str,
+) -> None:
+    app = query_panel
+    monkeypatch.setenv("OPENAI_API_KEY", initial_key)
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://fixture.invalid/v1")
+    error = "OpenAI 요청에 실패" if initial_key else "오프라인에서"
+    with patch("iff.operator_query.interpret_question", side_effect=OpenAIError("provider fixture")) as interpret:
+        app.text_input(key="operator_question").set_value("submitted fixture").run()
+        app.button(key="operator_query_submit").click().run()
+        app.checkbox(key="unrelated").check().run()
+        assert not app.exception and error in app.info[0].value
+        app.text_input(key="operator_question").set_value("unsent draft").run()
+
+        with monkeypatch.context() as changed:
+            changed.setenv(setting, value)
+            app.run()
+            assert not app.exception and not app.code and not app.text
+            assert any("AI 설정이 변경" in item.value for item in app.info)
+            assert all(error not in item.value for item in app.info)
+            assert "private-route" not in repr(app.session_state)
+
+        app.run()
+        assert not app.exception and not app.code and error in app.info[0].value
+        assert app.text_input(key="operator_question").value == "unsent draft"
+        assert app.session_state.brief_session.attempts == interpret.call_count == (1 if initial_key else 0)
+
+
+def test_record_change_hides_previous_failure_but_keeps_session_limit(
+    query_panel: AppTest, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = query_panel
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    with patch("iff.operator_query.interpret_question", side_effect=OpenAIError("fixture")) as interpret:
+        app.run()
+        app.button(key="operator_query_submit").click().run()
+        assert "OpenAI 요청에 실패" in app.info[0].value
+        app.session_state["event_notes"] = ["different"]
+        app.run()
+        assert not app.exception and "기록이 바뀌어" in app.info[0].value
+        assert not app.code and not app.text
+        app.session_state["event_notes"] = [""]
+        app.run()
+        assert "OpenAI 요청에 실패" in app.info[0].value
+        assert app.session_state.brief_session.attempts == interpret.call_count == 1
+
+        app.session_state.brief_session.attempts = panel.SESSION_LIMIT
+        app.button(key="operator_query_submit").click().run()
+        app.session_state["event_notes"] = ["different"]
+        monkeypatch.setenv("OPENAI_MODEL", "another-model")
+        app.run()
+        assert not app.exception and "모두 사용" in app.info[0].value
+        assert app.session_state.brief_session.attempts == panel.SESSION_LIMIT
+        interpret.assert_called_once()
+
+
+@pytest.mark.parametrize("draft", ["", "new draft"], ids=["unrelated", "edit"])
+def test_history_clear_confirmation_only_appears_on_click(query_panel: AppTest, draft: str) -> None:
+    app = query_panel
+    app.button(key="operator_query_clear").click().run()
+    assert not app.exception and "질문 기록을 지웠습니다" in app.info[0].value
+    if draft:
+        app.text_input(key="operator_question").set_value(draft).run()
+    else:
+        app.checkbox(key="unrelated").check().run()
+    assert not app.exception and not app.code and not app.text
+    assert app.text_input(key="operator_question").value == draft
+    assert all("질문 기록을 지웠습니다" not in item.value for item in app.info)
+    assert not app.session_state.brief_session.query_results
+    assert app.session_state.brief_session.attempts == 0
+
+
+def test_session_with_an_older_notice_does_not_display_it_or_refill_history(query_panel: AppTest) -> None:
+    app = query_panel
+    app.button(key="operator_query_clear").click().run()
+    app.session_state["operator_query_result"] = SimpleNamespace(notice="legacy notice", answer=None)
+    app.run()
+    assert not app.exception and not app.info and not app.code
+    assert not app.session_state.brief_session.query_results
+
+
 def test_clear_before_dispatch_does_not_send_or_refill_history(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OPENAI_API_KEY", "test-only")
     session = BriefSession()

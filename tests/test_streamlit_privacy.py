@@ -24,6 +24,8 @@ def test_default_pytest_session_isolates_contributor_credentials(tmp_path: Path)
     copyfile(Path(__file__).with_name("conftest.py"), tmp_path / "conftest.py")
     (tmp_path / "test_probe.py").write_text('''
 import os
+from urllib.request import getproxies_environment
+
 import streamlit as st
 
 def test_credentials_are_isolated() -> None:
@@ -35,6 +37,8 @@ def test_credentials_are_isolated() -> None:
     assert os.getenv("OPENAI_BASE_URL") is None
     for key in ("SSL_CERT_FILE", "SSL_CERT_DIR", "HTTP_PROXY", "https_proxy", "ALL_PROXY", "no_proxy"):
         assert os.getenv(key) is None
+    assert {"http", "https", "all", "no"}.isdisjoint(getproxies_environment())
+    assert os.environ["OTHER_PROXY"] == "unrelated-fixture"
 ''', encoding="utf-8")
     env = {key: os.environ[key] for key in ("PATH", "SYSTEMROOT") if key in os.environ}
     env.update(
@@ -44,6 +48,8 @@ def test_credentials_are_isolated() -> None:
         SSL_CERT_FILE="missing.pem", SSL_CERT_DIR="missing",
         HTTP_PROXY="http://proxy.invalid", https_proxy="http://proxy.invalid",
         ALL_PROXY="http://proxy.invalid", no_proxy="host-fixture.invalid",
+        Http_Proxy="http://proxy.invalid", Https_Proxy="unsupported://fixture.invalid",
+        ALL_proxy="http://proxy.invalid", NO_proxy="localhost", OTHER_PROXY="unrelated-fixture",
         HOME_TEST_SECRET="original-fixture", PROJECT_TEST_SECRET="original-fixture",
     )
     result = subprocess.run(
@@ -230,7 +236,7 @@ def test_clear_question_history_after_error_with_no_events(query_panel: AppTest)
 
     assert not app.exception
     assert app.text_input(key="operator_question").value == ""
-    assert not any("이 질문을 조회할 수 없습니다" in item.value for item in app.info)
+    assert not app.info
     assert not app.session_state.brief_session.query_results
     assert app.session_state.brief_session.attempts == 0
 
