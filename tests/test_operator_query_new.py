@@ -50,7 +50,7 @@ def test_mocked_filter_conversion():
 @pytest.mark.parametrize("question", ["", " \t\n", "\u00a0\u2003\u3000"])
 @pytest.mark.parametrize("api_key", ["", "test-only"])
 def test_blank_question_rejected_before_session_or_sdk(question: str, api_key: str) -> None:
-    session = BriefSession(attempts=5, query_results={"existing": "cached"})
+    session = BriefSession(attempts=5, query_results={("existing", "service"): "cached"})
     with (patch("iff.operator_query._setting", return_value=api_key),
           patch.object(BriefSession, "request_query") as request,
           patch("iff.operator_query.open_ai_client") as sdk):
@@ -58,7 +58,7 @@ def test_blank_question_rejected_before_session_or_sdk(question: str, api_key: s
             request_answer(session, question, [], [])
     request.assert_not_called()
     sdk.assert_not_called()
-    assert session.attempts == 5 and session.query_results == {"existing": "cached"}
+    assert session.attempts == 5 and session.query_results == {("existing", "service"): "cached"}
 
 
 @pytest.mark.parametrize("question", ["", " \t\n", "\u00a0\u2003\u3000"])

@@ -6,8 +6,8 @@ from openai import OpenAIError
 
 from iff.ai_settings import configured_service
 from iff.briefing import Brief, BriefRequest, BriefUnavailable, generate_brief
-from iff.briefing_session import SESSION_LIMIT, BriefLimitReached, BriefSession
-from iff.operator_query import empty_filter, interpret_question, request_answer
+from iff.briefing_session import EXAMPLE_CACHE_LIMIT, SESSION_LIMIT, BriefLimitReached, BriefSession
+from iff.operator_query import EXAMPLE_QUESTIONS, empty_filter, interpret_question, request_answer
 
 
 FIRST_URL = "https://user:private-password@first.invalid/private-path?tenant=private-one"
@@ -23,6 +23,35 @@ different_service = pytest.mark.parametrize("second_url", [
 def configure_first_service(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OPENAI_API_KEY", "private-key")
     monkeypatch.setenv("OPENAI_BASE_URL", FIRST_URL)
+
+
+def test_example_eviction_preserves_live_results_at_the_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    session = BriefSession(attempts=SESSION_LIMIT - 3)
+    brief = Brief(summary="fixture", findings=[], recommendations=[])
+    with (patch("iff.briefing.generate_brief", side_effect=[brief, BriefUnavailable("fixture")]) as generate,
+          patch("iff.operator_query.interpret_question", return_value=empty_filter()) as interpret):
+        live = session.request("live")
+        fallback = session.request("failed")
+        assert fallback.generation_failed
+        answer = request_answer(session, "live", [], [])
+        assert session.attempts == SESSION_LIMIT
+        with monkeypatch.context() as offline:
+            offline.setenv("OPENAI_API_KEY", "")
+            for index in range(EXAMPLE_CACHE_LIMIT + 1):
+                session.request(str(index))
+                request_answer(session, EXAMPLE_QUESTIONS[0], [], [{"rule": str(index)}], example=True)
+            assert session.lookup("0") is None and session.lookup("1") is not None
+            assert session.request("0").cached_example
+            assert request_answer(session, EXAMPLE_QUESTIONS[0], [], [{"rule": "0"}], example=True).offline
+            assert len(session.results) == EXAMPLE_CACHE_LIMIT + 2
+            assert len(session.query_results) == EXAMPLE_CACHE_LIMIT + 1
+
+        assert session.lookup("live") == live
+        assert session.lookup("failed") == fallback
+        assert request_answer(session, "live", [], []) == answer
+        assert session.attempts == SESSION_LIMIT
+        assert generate.call_count == 2
+        interpret.assert_called_once()
 
 
 @different_service

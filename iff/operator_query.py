@@ -141,7 +141,7 @@ def request_answer(session: BriefSession, question: str, events: Sequence[Event]
     service_key = service.cache_key if service else None
     if disclosed is not None:
         disclosed.check(service_key)
-    context = json.dumps({"kind": "operator_query", "question": question, "service": service_key,
+    context = json.dumps({"kind": "operator_query", "question": question,
                           "events": sorted(event.to_json() for event in events), "alerts": list(alerts)}, sort_keys=True)
 
     def generate() -> str:
@@ -153,4 +153,4 @@ def request_answer(session: BriefSession, question: str, events: Sequence[Event]
             filters = interpret_question(question, service=service)
         return build_answer(filters, events, alerts, offline=service is None, service_key=service_key).model_dump_json()
 
-    return QueryAnswer.model_validate_json(session.request_query(context, generate, offline=service is None))
+    return QueryAnswer.model_validate_json(session.request_query(context, generate, service_key=service_key))
