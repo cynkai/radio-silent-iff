@@ -67,10 +67,10 @@ def open_ai_client(api_key: str, *, expected_url: httpx.URL | None = None) -> It
         client.project = None
         configured_origin = _origin(url)
 
-        def check_origin(request: httpx.Request) -> None:
-            if _origin(request.url) != configured_origin:
-                raise OpenAIError("AI request blocked because the destination origin changed")
+        def check_destination(request: httpx.Request) -> None:
+            if request.url.userinfo or _origin(request.url) != configured_origin:
+                raise OpenAIError("AI request blocked because the destination is not allowed")
 
         # HTTPX runs request hooks before each transport call, including redirects.
-        http_client.event_hooks["request"].append(check_origin)
+        http_client.event_hooks["request"].append(check_destination)
         yield client

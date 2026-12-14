@@ -14,6 +14,8 @@ from iff.events import to_dicts
 from iff.operator_query import (AnswerSentence, EXAMPLE_QUESTIONS, build_answer,
                                 empty_filter, interpret_question, request_answer, select_events, verify_answer)
 
+BLANK_QUESTIONS = ("", " \t\n", "\u00a0\u2003\u3000", "\u200b", "\ufeff", " \u200e\u200f\t", "\x00\u200d\u2060")
+
 
 @pytest.fixture
 def logs():
@@ -47,7 +49,7 @@ def test_mocked_filter_conversion():
     assert create.call_args.kwargs["messages"][-1]["content"] == "summarize  these\nrecords"
 
 
-@pytest.mark.parametrize("question", ["", " \t\n", "\u00a0\u2003\u3000"])
+@pytest.mark.parametrize("question", BLANK_QUESTIONS)
 @pytest.mark.parametrize("api_key", ["", "test-only"])
 def test_blank_question_rejected_before_session_or_sdk(question: str, api_key: str) -> None:
     session = BriefSession(attempts=5, query_results={("existing", "service"): "cached"})
@@ -61,12 +63,33 @@ def test_blank_question_rejected_before_session_or_sdk(question: str, api_key: s
     assert session.attempts == 5 and session.query_results == {("existing", "service"): "cached"}
 
 
-@pytest.mark.parametrize("question", ["", " \t\n", "\u00a0\u2003\u3000"])
+@pytest.mark.parametrize("question", BLANK_QUESTIONS)
 def test_blank_interpret_question_rejected_before_sdk(question: str) -> None:
     with patch("iff.operator_query._setting", return_value="test-only"), patch("iff.operator_query.open_ai_client") as sdk:
         with pytest.raises(BriefUnavailable):
             interpret_question(question)
     sdk.assert_not_called()
+
+
+def test_question_input_ignores_invisible_only_drafts_but_preserves_unicode(
+    query_panel: AppTest, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    app = query_panel
+    with patch("iff.operator_query.interpret_question", return_value=empty_filter()) as interpret:
+        for draft in BLANK_QUESTIONS:
+            app.text_input(key="operator_question").set_value(draft).run()
+            assert not app.exception and app.button(key="operator_query_submit").disabled
+            assert not app.button(key="operator_example_submit").disabled
+        interpret.assert_not_called()
+        assert app.session_state.brief_session.attempts == 0
+
+        question = "개발자 👩\u200d💻의 cafe\u0301?"
+        app.text_input(key="operator_question").set_value(question).run()
+        app.button(key="operator_query_submit").click().run()
+        assert not app.exception and app.session_state.operator_query_result.question == question
+        interpret.assert_called_once_with(question, service=ANY)
+        assert app.session_state.brief_session.attempts == 1
 
 
 def test_outer_whitespace_reuses_canonical_question_cache() -> None:

@@ -42,14 +42,15 @@ def _setting(name: str, default: str = "") -> str:
 
 
 def configured_base_url() -> httpx.URL | None:
-    """Return the configured endpoint only if its origin can be shown to the user."""
+    """Require a displayable origin and no credentials in the URL authority."""
     value = _configured_value("OPENAI_BASE_URL", when_missing="https://api.openai.com/v1")
     if not isinstance(value, str):
         return None
     try:
         url = httpx.URL(value)
         # Reading host also validates the IDNA decoding used during SDK requests.
-        if url.scheme not in {"http", "https"} or not url.host:
+        # URL credentials make HTTPX replace the selected API key with Basic auth.
+        if url.scheme not in {"http", "https"} or not url.host or url.userinfo:
             return None
     except (httpx.InvalidURL, UnicodeError):
         return None

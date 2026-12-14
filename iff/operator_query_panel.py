@@ -12,8 +12,8 @@ from .ai_disclosure import DisclosedRecipient, REVIEW_RECIPIENT, RecipientChange
 from .briefing import BriefUnavailable
 from .briefing_session import BriefLimitReached, BriefSession, QueryCleared, QueryNotCompleted, SESSION_LIMIT
 from .events import Event
-from .operator_query import (EXAMPLE_QUESTIONS, OfflineQuestionUnavailable, QueryAnswer, query_records,
-                             query_service, request_answer, verify_answer)
+from .operator_query import (EXAMPLE_QUESTIONS, OfflineQuestionUnavailable, QueryAnswer, has_question_text,
+                             query_records, query_service, request_answer, verify_answer)
 from .rule_engine import Alert
 
 
@@ -103,7 +103,7 @@ def render_operator_query(events: Sequence[Event], alerts: Sequence[Alert]) -> N
         st.session_state.setdefault("operator_example", choice)
         question = st.text_input("질문", key="operator_question", max_chars=500, autocomplete="off",
                                  on_change=_remember_inputs).strip()
-        clicked = st.button("질문 조회", key=button_key, type="primary", disabled=not question)
+        clicked = st.button("질문 조회", key=button_key, type="primary", disabled=not has_question_text(question))
         example = st.selectbox("검증된 캐시 예시 질문", EXAMPLE_QUESTIONS, key="operator_example",
                                on_change=_remember_inputs)
         use_example = st.button("예시 답변 보기", key="operator_example_submit")
