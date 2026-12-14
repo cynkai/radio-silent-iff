@@ -11,7 +11,7 @@ from streamlit.testing.v1 import AppTest
 from streamlit.testing.v1.util import patch_config_options
 
 from iff.ai_disclosure import recipient_notice
-from iff.operator_query import empty_filter
+from iff.operator_query import EXAMPLE_QUESTIONS, empty_filter
 
 
 def test_default_pytest_session_isolates_contributor_credentials(tmp_path: Path) -> None:
@@ -132,6 +132,46 @@ def test_recipient_notice_formats_displayable_origins(
 
 def test_question_input_requests_no_browser_autocomplete(query_panel: AppTest) -> None:
     assert query_panel.text_input(key="operator_question").proto.autocomplete == "off"
+
+
+@pytest.mark.parametrize("draft", ["  private unsent draft  ", ""])
+def test_question_draft_survives_hidden_controls_until_clear(query_panel: AppTest, draft: str) -> None:
+    app = query_panel
+    question = "private submitted fixture"
+
+    def toggle_events(*, clear: bool = False) -> None:
+        app.session_state["hide_events"] = True
+        app.run()
+        assert not app.exception and not app.text_input and not app.selectbox
+        if clear:
+            app.button(key="operator_query_clear").click().run()
+            assert question not in repr(app.session_state)
+            assert "private unsent draft" not in repr(app.session_state)
+            assert not app.session_state.brief_session.query_results
+        app.session_state["hide_events"] = False
+        app.run()
+        assert not app.exception and app.session_state.brief_session.attempts == 1
+
+    with (patch.dict(os.environ, OPENAI_API_KEY="test-only"),
+          patch("iff.operator_query.interpret_question", return_value=empty_filter()) as interpret):
+        app.text_input(key="operator_question").set_value(question).run()
+        app.button(key="operator_query_submit").click().run()
+        app.text_input(key="operator_question").set_value(draft).run()
+        app.selectbox(key="operator_example").select(EXAMPLE_QUESTIONS[1]).run()
+
+        toggle_events()
+        assert app.text_input(key="operator_question").value == draft
+        assert app.selectbox(key="operator_example").value == EXAMPLE_QUESTIONS[1]
+        assert app.session_state.operator_query_result.question == question
+
+        for clear in (True, False):
+            toggle_events(clear=clear)
+            assert app.text_input(key="operator_question").value == ""
+            assert app.selectbox(key="operator_example").value == EXAMPLE_QUESTIONS[0]
+            assert app.session_state.operator_query_result.answer is None
+            assert question not in repr(app.session_state)
+            assert "private unsent draft" not in repr(app.session_state)
+        interpret.assert_called_once_with(question, service=ANY)
 
 
 @pytest.mark.usefixtures("isolated_brief_api")

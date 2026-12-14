@@ -39,7 +39,7 @@ st.checkbox("Unrelated control", key="unrelated")
 events = [Event(
     ts_ns=1, interrogator_id="fixture", bearing_deg=200., range_m=1.,
     component="C1", unit_id="00000001", epoch=1, nonce_hex="00",
-    rtt_ns=None, decision="REJECT", reject_stage="FORMAT", scenario="fixture",
-)]
-render_operator_query([] if st.session_state.get("hide_events") else events, [])
+    rtt_ns=None, decision="REJECT", reject_stage="FORMAT", scenario="fixture", note=note,
+) for note in st.session_state.get("event_notes", [""])]
+render_operator_query([] if st.session_state.get("hide_events") else events, st.session_state.get("fixture_alerts", []))
 ''').run()
