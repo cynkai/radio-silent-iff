@@ -1,5 +1,7 @@
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass
+from hashlib import sha256
 from html import escape
 
 import streamlit as st
@@ -10,8 +12,8 @@ from .ai_disclosure import DisclosedRecipient, REVIEW_RECIPIENT, RecipientChange
 from .briefing import BriefUnavailable
 from .briefing_session import BriefLimitReached, BriefSession, QueryCleared, QueryNotCompleted, SESSION_LIMIT
 from .events import Event
-from .operator_query import (EXAMPLE_QUESTIONS, OfflineQuestionUnavailable, QueryAnswer, query_service,
-                             request_answer, verify_answer)
+from .operator_query import (EXAMPLE_QUESTIONS, OfflineQuestionUnavailable, QueryAnswer, query_records,
+                             query_service, request_answer, verify_answer)
 from .rule_engine import Alert
 
 
@@ -19,13 +21,25 @@ from .rule_engine import Alert
 class _QueryResult:
     question: str | None = None
     answer: QueryAnswer | None = None
+    records_key: str | None = None
     notice: str | None = None
+
+
+def _records_key(events: Sequence[Event], alerts: Sequence[Alert]) -> str:
+    records = json.dumps(query_records(events, alerts), sort_keys=True)
+    return sha256(records.encode()).hexdigest()
+
+
+def _remember_inputs() -> None:
+    # Streamlit removes widget keys when the panel is temporarily hidden.
+    st.session_state.operator_inputs = (st.session_state.operator_question, st.session_state.operator_example)
 
 
 def _clear_question_history() -> None:
     st.session_state.brief_session.clear_queries()
     st.session_state.operator_question = ""
     st.session_state.operator_example = EXAMPLE_QUESTIONS[0]
+    _remember_inputs()
     st.session_state.operator_query_result = _QueryResult(notice="이 세션의 질문 기록을 지웠습니다.")
 
 
@@ -36,6 +50,7 @@ def _submit_question(session: BriefSession, question: str, events: Sequence[Even
         return None
     result = _QueryResult(notice="질문을 조회하고 있습니다.")
     st.session_state.operator_query_result = result
+    result.records_key = _records_key(events, alerts)
     try:
         result.answer = request_answer(session, question, events, alerts, example=example,
                                        disclosed=disclosed, generation=generation)
@@ -83,13 +98,17 @@ def render_operator_query(events: Sequence[Event], alerts: Sequence[Alert]) -> N
             "‘질문 조회’에서 외부 요청이 필요하면 입력한 질문을 AI 서비스로 보냅니다. "
             "‘예시 답변 보기’는 앱 안에서 처리합니다.",
         )
-        initial_question = "" if result.notice else EXAMPLE_QUESTIONS[0]
-        st.session_state.setdefault("operator_question", initial_question)
-        question = st.text_input("질문", key="operator_question", max_chars=500, autocomplete="off").strip()
+        draft, choice = st.session_state.get("operator_inputs", (EXAMPLE_QUESTIONS[0], EXAMPLE_QUESTIONS[0]))
+        st.session_state.setdefault("operator_question", draft)
+        st.session_state.setdefault("operator_example", choice)
+        question = st.text_input("질문", key="operator_question", max_chars=500, autocomplete="off",
+                                 on_change=_remember_inputs).strip()
         clicked = st.button("질문 조회", key=button_key, type="primary", disabled=not question)
-        example = st.selectbox("검증된 캐시 예시 질문", EXAMPLE_QUESTIONS, key="operator_example")
+        example = st.selectbox("검증된 캐시 예시 질문", EXAMPLE_QUESTIONS, key="operator_example",
+                               on_change=_remember_inputs)
         use_example = st.button("예시 답변 보기", key="operator_example_submit")
-        if not cleared and (clicked or use_example):
+        submitted = not cleared and (clicked or use_example)
+        if submitted:
             requested = example if use_example else question
             with st.spinner("필터 검증 및 로그 조회 중…"):
                 result = _submit_question(session, requested, events, alerts, example=use_example,
@@ -113,6 +132,9 @@ def render_operator_query(events: Sequence[Event], alerts: Sequence[Alert]) -> N
             except QueryCleared:
                 return
             st.caption(f"기본 예시 · {EXAMPLE_QUESTIONS[0]}")
+        elif not submitted and getattr(result, "records_key", None) != _records_key(events, alerts):
+            st.info("표시 중인 기록이 바뀌어 이전 답변을 숨겼습니다. 질문을 다시 조회하거나 예시 답변을 선택하세요.")
+            return
         else:
             st.text(f"조회한 질문 · {result.question}")
         checks = verify_answer(answer, events, alerts)

@@ -134,6 +134,11 @@ def interpret_question(question: str, *, service: AIService | None = None) -> Qu
     return QueryFilter.model_validate_json(content)
 
 
+def query_records(events: Sequence[Event], alerts: Sequence[Alert]) -> dict[str, list[str] | list[Alert]]:
+    """Use the same record identity for cached answers and the last displayed answer."""
+    return {"events": sorted(event.to_json() for event in events), "alerts": list(alerts)}
+
+
 def request_answer(session: BriefSession, question: str, events: Sequence[Event], alerts: Sequence[Alert], *,
                    example: bool = False, disclosed: DisclosedRecipient | None = None,
                    generation: int | None = None) -> QueryAnswer:
@@ -144,8 +149,8 @@ def request_answer(session: BriefSession, question: str, events: Sequence[Event]
     service_key = service.cache_key if service else None
     if disclosed is not None:
         disclosed.check(service_key)
-    context = json.dumps({"kind": "operator_query", "question": question,
-                          "events": sorted(event.to_json() for event in events), "alerts": list(alerts)}, sort_keys=True)
+    context = json.dumps({"kind": "operator_query", "question": question, **query_records(events, alerts)},
+                         sort_keys=True)
 
     def generate() -> str:
         if service is None:
