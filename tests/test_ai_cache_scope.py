@@ -1,12 +1,15 @@
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from unittest.mock import Mock, patch
 
 import pytest
 from openai import OpenAIError
 
+from iff.ai_disclosure import DisclosedRecipient, RecipientChanged
 from iff.ai_settings import configured_service
 from iff.briefing import Brief, BriefRequest, BriefUnavailable, generate_brief
-from iff.briefing_session import EXAMPLE_CACHE_LIMIT, SESSION_LIMIT, BriefLimitReached, BriefSession
+from iff.briefing_session import EXAMPLE_CACHE_LIMIT, SESSION_LIMIT, BriefLimitReached, BriefRetryUnavailable, BriefSession
 from iff.operator_query import EXAMPLE_QUESTIONS, empty_filter, interpret_question, request_answer
 
 
@@ -23,6 +26,59 @@ different_service = pytest.mark.parametrize("second_url", [
 def configure_first_service(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OPENAI_API_KEY", "private-key")
     monkeypatch.setenv("OPENAI_BASE_URL", FIRST_URL)
+
+
+def test_retry_requires_the_same_failure_recipient_and_available_quota(monkeypatch: pytest.MonkeyPatch) -> None:
+    session = BriefSession()
+    disclosed = DisclosedRecipient(BriefRequest("first").cache_key[1])
+    with patch("iff.briefing.generate_brief", side_effect=OpenAIError("fixture")) as generate:
+        failed = session.request("first")
+        assert failed.failure_id is not None
+        session.request("second")
+        with pytest.raises(BriefRetryUnavailable):
+            session.retry("second", failure_id=failed.failure_id, disclosed=disclosed)
+        with monkeypatch.context() as changed:
+            changed.setenv("OPENAI_BASE_URL", FIRST_URL.replace("private-path", "new-path"))
+            with pytest.raises(RecipientChanged):
+                session.retry("first", failure_id=failed.failure_id, disclosed=disclosed)
+        assert session.attempts == 2
+        session.attempts = SESSION_LIMIT
+        with pytest.raises(BriefLimitReached):
+            session.retry("first", failure_id=failed.failure_id, disclosed=disclosed)
+        assert session.request("first") == failed
+        assert session.attempts == SESSION_LIMIT and generate.call_count == 2
+
+
+def test_overlapping_and_late_retry_clicks_spend_one_attempt() -> None:
+    session = BriefSession()
+    disclosed = DisclosedRecipient(BriefRequest("same").cache_key[1])
+    with patch("iff.briefing.generate_brief", side_effect=OpenAIError("fixture")):
+        failed = session.request("same")
+    assert failed.failure_id is not None
+    started, release = Event(), Event()
+
+    def fail_again(*args, **kwargs):
+        started.set()
+        assert release.wait(5)
+        raise OpenAIError("fixture")
+
+    def retry():
+        return session.retry("same", failure_id=failed.failure_id, disclosed=disclosed)
+
+    with patch("iff.briefing.generate_brief", side_effect=fail_again) as generate, ThreadPoolExecutor(1) as pool:
+        in_flight = pool.submit(retry)
+        try:
+            assert started.wait(5)
+            with pytest.raises(BriefRetryUnavailable):
+                retry()
+        finally:
+            release.set()
+        latest = in_flight.result(timeout=5)
+        assert latest.generation_failed and latest.failure_id != failed.failure_id
+        with pytest.raises(BriefRetryUnavailable):
+            retry()
+        assert session.lookup("same") == latest and session.attempts == 2
+        generate.assert_called_once()
 
 
 def test_example_eviction_preserves_live_results_at_the_limit(monkeypatch: pytest.MonkeyPatch) -> None:

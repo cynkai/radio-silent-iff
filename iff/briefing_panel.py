@@ -5,7 +5,7 @@ import streamlit as st
 
 from .ai_disclosure import REVIEW_RECIPIENT, RecipientChanged, show_recipient_notice
 from .briefing import BriefResult, BriefUnavailable, build_context, event_id, verify_brief
-from .briefing_session import BriefLimitReached, BriefSession, SESSION_LIMIT
+from .briefing_session import BriefLimitReached, BriefRetryUnavailable, BriefSession, SESSION_LIMIT
 from .events import Event
 from .rule_engine import Alert
 
@@ -33,12 +33,30 @@ def render_briefing(events: Sequence[Event], alerts: Sequence[Alert], *,
             "경보 규칙, 심각도, 근거 이벤트 ID를 보냅니다.",
         )
         st.caption(f"세션 외부 요청 {session.attempts}/{SESSION_LIMIT} · 예시와 캐시 조회는 횟수에서 제외")
-        if st.button("브리핑 생성", key=button_key):
+        generate = st.button("브리핑 생성", key=button_key)
+        retry_id = None
+        if result is not None and result.failure_id is not None:
+            st.warning("AI 브리핑 생성에 실패해 예시를 표시합니다. "
+                       "‘브리핑 생성’을 다시 누르면 추가 요청 없이 이 예시를 보여 줍니다.")
+            at_limit = session.attempts >= SESSION_LIMIT
+            if at_limit:
+                st.caption("세션의 외부 요청 한도를 모두 사용해 다시 요청할 수 없습니다.")
+            else:
+                st.caption("다시 요청하면 성공 여부와 관계없이 1회를 사용하며 결과는 이 세션에만 반영됩니다.")
+            if st.button("브리핑 다시 요청 · 1회 사용", key=f"{key}_retry_{result.failure_id}", disabled=at_limit):
+                retry_id = result.failure_id
+        if generate or retry_id is not None:
             try:
                 with st.spinner("경보 해석 중…"):
-                    session.request(context, disclosed=disclosed)
+                    if retry_id is not None:
+                        session.retry(context, failure_id=retry_id, disclosed=disclosed)
+                    else:
+                        session.request(context, disclosed=disclosed)
             except (RecipientChanged, BriefUnavailable):
                 st.info(REVIEW_RECIPIENT)
+                return
+            except BriefRetryUnavailable:
+                st.info("이전 요청이 처리 중이거나 결과가 변경되어 추가로 요청하지 않았습니다.")
                 return
             except BriefLimitReached:
                 st.info(f"세션의 외부 요청 {SESSION_LIMIT}회를 모두 사용했습니다. 캐시된 브리핑은 계속 볼 수 있습니다.")
@@ -51,9 +69,6 @@ def render_briefing(events: Sequence[Event], alerts: Sequence[Alert], *,
                 st.caption("브리핑 생성 버튼을 누르면 현재 결과를 해석합니다.")
                 return
             result = BriefResult.example()
-        if result.generation_failed:
-            st.warning("AI 브리핑 생성에 실패해 예시를 표시합니다. "
-                       "같은 입력과 설정으로 다시 조회하면 추가 요청 없이 이 예시를 보여 줍니다.")
         verified = verify_brief(result.brief, events, alerts)
         source = "캐시된 예시" if result.cached_example else "LLM 생성"
         st.markdown(f'<span class="console-badge neutral">{source} · 판정에 관여하지 않음 · '

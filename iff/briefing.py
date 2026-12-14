@@ -6,6 +6,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
+from uuid import uuid4
 
 import streamlit as st
 from openai import OpenAIError
@@ -55,12 +56,17 @@ class Verification:
 class BriefResult:
     brief: Brief
     cached_example: bool
-    generation_failed: bool = False
+    failure_id: str | None = None
+
+    @property
+    def generation_failed(self) -> bool:
+        return self.failure_id is not None
 
     @classmethod
     def example(cls, *, generation_failed: bool = False) -> "BriefResult":
         brief = Brief.model_validate_json(SAMPLE_PATH.read_text(encoding="utf-8"))
-        return cls(brief, cached_example=True, generation_failed=generation_failed)
+        # A late click for a previous failure must not spend another attempt.
+        return cls(brief, cached_example=True, failure_id=uuid4().hex if generation_failed else None)
 
 
 def event_id(event: Event) -> str:
@@ -127,21 +133,27 @@ def verify_brief(brief: Brief, events: Sequence[Event], alerts: Sequence[Alert])
     return Verification(tuple(checked), sum(item.status == "통과" for item in checked), len(checked))
 
 
+def _generate_result(
+    context: str, service_key: str, reserve_attempt: Callable[[], None] | None,
+) -> BriefResult:
+    service = configured_service(_setting("OPENAI_API_KEY"))
+    if service is None or service.cache_key != service_key:
+        # Settings may change while waiting for another session to fill this entry.
+        raise BriefUnavailable("AI settings changed before generation")
+    if reserve_attempt is not None:
+        reserve_attempt()
+    try:
+        return BriefResult(generate_brief(context, service=service), False)
+    except (OpenAIError, BriefUnavailable, ValidationError):
+        return BriefResult.example(generation_failed=True)
+
+
 @st.cache_data(show_spinner=False, max_entries=128)
 def _cached_brief(
     context_hash: str, service_key: str, _context: str, _reserve_attempt: Callable[[], None] | None,
 ) -> BriefResult:
     """Only the session filling the shared cache entry reserves an attempt."""
-    service = configured_service(_setting("OPENAI_API_KEY"))
-    if service is None or service.cache_key != service_key:
-        # Settings may change while waiting for another session to fill this entry.
-        raise BriefUnavailable("AI settings changed before generation")
-    if _reserve_attempt is not None:
-        _reserve_attempt()
-    try:
-        return BriefResult(generate_brief(_context, service=service), False)
-    except (OpenAIError, BriefUnavailable, ValidationError):
-        return BriefResult.example(generation_failed=True)
+    return _generate_result(_context, service_key, _reserve_attempt)
 
 
 class BriefRequest:
@@ -157,6 +169,13 @@ class BriefRequest:
         if service_key is None:
             return BriefResult.example()
         return _cached_brief(context_hash, service_key, self.context, reserve_attempt)
+
+    def retry(self, reserve_attempt: Callable[[], None]) -> BriefResult:
+        """A deliberate retry leaves the shared cache and other sessions untouched."""
+        _, service_key = self.cache_key
+        if service_key is None:
+            raise BriefUnavailable("AI service unavailable")
+        return _generate_result(self.context, service_key, reserve_attempt)
 
 
 def get_brief(context: str, *, reserve_attempt: Callable[[], None] | None = None) -> BriefResult:
