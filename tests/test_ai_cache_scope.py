@@ -13,7 +13,7 @@ from iff.briefing_session import EXAMPLE_CACHE_LIMIT, SESSION_LIMIT, BriefLimitR
 from iff.operator_query import EXAMPLE_QUESTIONS, empty_filter, interpret_question, request_answer
 
 
-FIRST_URL = "https://user:private-password@first.invalid/private-path?tenant=private-one"
+FIRST_URL = "https://first.invalid/private-path?tenant=private-one"
 pytestmark = pytest.mark.usefixtures("isolated_brief_api")
 different_service = pytest.mark.parametrize("second_url", [
     FIRST_URL.replace("first.invalid", "second.invalid"),

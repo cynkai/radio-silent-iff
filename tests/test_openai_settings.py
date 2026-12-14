@@ -85,8 +85,26 @@ def test_unavailable_recipient_keeps_both_features_offline(monkeypatch: pytest.M
     assert_both_features_stay_offline()
 
 
+@pytest.mark.parametrize("userinfo", ["private-user", ":private-pass", "private%40user:private%3Apass"])
+def test_url_credentials_disable_both_features_before_transport(
+    monkeypatch: pytest.MonkeyPatch, userinfo: str,
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "selected-key")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://shell.invalid/v1")
+    url = f"https://{userinfo}@relay.invalid:8443/v1"
+    monkeypatch.setattr(briefing.st, "secrets", {"OPENAI_BASE_URL": url})
+
+    assert recipient_notice() == "설정된 전송 주소를 사용할 수 없어 외부 AI 요청이 꺼져 있습니다."
+    assert_both_features_stay_offline()
+    with patch("iff.ai_client.DefaultHttpxClient") as transport:
+        with pytest.raises(OpenAIError) as error, open_ai_client("selected-key"):
+            pytest.fail("client accepted credentials in the URL")
+        transport.assert_not_called()
+    assert userinfo not in "".join(format_exception(error.value))
+
+
 def test_client_rejects_undisclosed_recipient_before_opening_transport(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("OPENAI_BASE_URL", "https://user:private-fixture@bad%41.invalid/private-fixture")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://bad%41.invalid/private-fixture")
     with patch("iff.ai_client.DefaultHttpxClient", side_effect=AssertionError("opened HTTP client")) as transport:
         with pytest.raises(OpenAIError) as error, open_ai_client("test-only"):
             pytest.fail("client accepted an undisclosed recipient")
@@ -156,7 +174,10 @@ def test_both_requests_ignore_ambient_sdk_headers(monkeypatch: pytest.MonkeyPatc
         assert "OpenAI-Project" not in headers
 
 
-@pytest.mark.parametrize(("name", "invalid"), [("OPENAI_BASE_URL", ""), ("OPENAI_API_KEY", "fixture–key")])
+@pytest.mark.parametrize(("name", "invalid"), [
+    ("OPENAI_BASE_URL", ""), ("OPENAI_BASE_URL", "https://user:fixture@relay.invalid/v1"),
+    ("OPENAI_API_KEY", "fixture–key"),
+])
 def test_correcting_setting_in_same_session_restores_live_results(
     monkeypatch: pytest.MonkeyPatch, name: str, invalid: str,
 ) -> None:

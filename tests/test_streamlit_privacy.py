@@ -90,11 +90,13 @@ def test_uncaught_exception_hides_details_from_visitors(tmp_path: Path) -> None:
 @pytest.mark.usefixtures("isolated_brief_api")
 @pytest.mark.parametrize(("api_key", "base_url", "expected"), [
     ("test-only", None, "`https://api.openai.com`"),
-    ("test-only", "https://private-fixture-user:private-fixture-pass@relay.invalid:8443/"
-     "private-fixture-path?key=private-fixture-query#private-fixture-fragment", "`https://relay.invalid:8443`"),
+    ("test-only", "https://relay.invalid:8443/private-fixture-path@v1"
+     "?key=private-fixture-query@v2#private-fixture-fragment", "`https://relay.invalid:8443`"),
+    ("test-only", "https://private-fixture-user:private-fixture-pass@relay.invalid:8443/v1",
+     "설정된 전송 주소를 사용할 수 없어 외부 AI 요청이 꺼져 있습니다."),
     ("", "https://private-fixture-offline.invalid", "현재 외부 AI 요청이 꺼져 있습니다."),
     ("test-only", "", "설정된 전송 주소를 사용할 수 없어 외부 AI 요청이 꺼져 있습니다."),
-], ids=["default", "custom", "offline", "empty-override"])
+], ids=["default", "custom", "url-credentials", "offline", "empty-override"])
 def test_ai_transfer_notices_precede_request_buttons(
     monkeypatch: pytest.MonkeyPatch, api_key: str, base_url: str | None, expected: str,
 ) -> None:
