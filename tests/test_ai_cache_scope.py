@@ -19,7 +19,8 @@ different_service = pytest.mark.parametrize("second_url", [
     FIRST_URL.replace("first.invalid", "second.invalid"),
     FIRST_URL.replace("private-path", "private-other"),
     FIRST_URL.replace("private-one", "private-two"),
-], ids=["host", "path", "query"])
+    FIRST_URL + "/",
+], ids=["host", "path", "query", "query-trailing-slash"])
 
 
 @pytest.fixture(autouse=True)
@@ -151,17 +152,20 @@ def test_repeated_question_uses_the_current_service_cache(
     assert "private-" not in repr(session.query_results.keys())
 
 
-def test_equivalent_base_urls_share_results_but_distinct_paths_do_not(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("query", ["", "?tenant=private-one"])
+def test_equivalent_base_urls_share_results_but_distinct_paths_do_not(
+    monkeypatch: pytest.MonkeyPatch, query: str,
+) -> None:
     session = BriefSession()
-    monkeypatch.setenv("OPENAI_BASE_URL", "https://first.invalid/v1")
+    monkeypatch.setenv("OPENAI_BASE_URL", f"https://first.invalid/v1{query}")
     response = Brief(summary="fixture", findings=[], recommendations=[])
     with patch("iff.briefing.generate_brief", return_value=response) as generate:
         original = session.request("{}")
-        monkeypatch.setenv("OPENAI_BASE_URL", "https://FIRST.invalid:443/v1/#section")
+        monkeypatch.setenv("OPENAI_BASE_URL", f"https://FIRST.invalid:443/v1/{query}#section")
         monkeypatch.setenv("OPENAI_API_KEY", "rotated-key")
         assert session.lookup("{}") == original
         assert BriefSession().request("{}") == original
-        monkeypatch.setenv("OPENAI_BASE_URL", "https://first.invalid/v1//")
+        monkeypatch.setenv("OPENAI_BASE_URL", f"https://first.invalid/v1//{query}")
         assert session.lookup("{}") is None
         generate.assert_called_once()
 
