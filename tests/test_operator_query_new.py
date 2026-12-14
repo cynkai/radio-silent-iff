@@ -163,7 +163,7 @@ def test_query_app_calls_only_on_click(monkeypatch: pytest.MonkeyPatch) -> None:
         assert app.button(key="operator_query_submit").disabled
         assert not app.button(key="operator_example_submit").disabled
         app.button(key="operator_example_submit").click().run()
-        assert app.session_state.operator_answer.offline and interpret.call_count == 1
+        assert app.session_state.operator_query_result.answer.offline and interpret.call_count == 1
         assert_query_status(app, 1, "오프라인 예시")
 
         interpret.side_effect = OpenAIError("synthetic failure")
@@ -239,21 +239,22 @@ def test_malformed_gateway_response_clears_prior_answer_until_example_recovery(
     with patch.object(httpx.HTTPTransport, "handle_request", side_effect=[valid, malformed]) as transport:
         app.text_input(key="operator_question").set_value("previous question").run()
         app.button(key="operator_query_submit").click().run()
-        assert app.session_state.operator_answer_question == "previous question" and app.code
+        assert app.session_state.operator_query_result.question == "previous question" and app.code
         cached = dict(app.session_state.brief_session.query_results)
 
         app.text_input(key="operator_question").set_value("next question").run()
         app.button(key="operator_query_submit").click().run()
         assert_query_failure(app, "응답")
         assert "예시 답변 보기" in app.info[0].value and not app.text
-        assert "operator_answer" not in app.session_state and "operator_answer_question" not in app.session_state
+        assert app.session_state.operator_query_result.answer is None
+        assert app.session_state.operator_query_result.question is None
         assert app.session_state.brief_session.query_results == cached
         app.checkbox(key="unrelated").check().run()
         assert_query_failure(app, "응답")
         assert not app.text
 
         app.button(key="operator_example_submit").click().run()
-        assert not app.exception and not app.info and app.session_state.operator_answer.offline
+        assert not app.exception and not app.info and app.session_state.operator_query_result.answer.offline
         assert app.session_state.brief_session.attempts == transport.call_count == 2
 
 

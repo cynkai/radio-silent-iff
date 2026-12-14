@@ -45,8 +45,8 @@ def test_question_requires_another_click_after_a_silent_change(
         assert app.text_input(key="operator_question").value == "unsent draft"
 
         app.button(key="operator_query_submit").click().run()
-        assert not app.exception and not app.session_state.operator_answer.offline
-        assert app.session_state.operator_answer_question == "unsent draft"
+        assert not app.exception and not app.session_state.operator_query_result.answer.offline
+        assert app.session_state.operator_query_result.question == "unsent draft"
         assert str(interpret.call_args.kwargs["service"].base_url) == new_url
         app.button(key="operator_query_submit").click().run()
         assert not app.exception and interpret.call_count == app.session_state.brief_session.attempts == 1
@@ -59,7 +59,7 @@ def test_example_stays_local_when_ai_is_enabled_between_renders(
     monkeypatch.setenv("OPENAI_BASE_URL", NEXT_URL)
     with patch("iff.operator_query.interpret_question") as interpret:
         query_panel.button(key="operator_example_submit").click().run()
-        assert not query_panel.exception and query_panel.session_state.operator_answer.offline
+        assert not query_panel.exception and query_panel.session_state.operator_query_result.answer.offline
         assert query_panel.session_state.brief_session.attempts == 0
         interpret.assert_not_called()
 
@@ -83,7 +83,7 @@ def test_draft_rerender_discloses_changes_hidden_by_the_same_host(
         interpret.assert_not_called()
 
         app.button(key="operator_query_submit").click().run()
-        assert not app.exception and app.session_state.operator_answer_question == "new draft"
+        assert not app.exception and app.session_state.operator_query_result.question == "new draft"
         assert app.session_state.brief_session.attempts == interpret.call_count == 1
 
 
