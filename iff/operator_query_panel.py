@@ -84,13 +84,13 @@ def render_operator_query(events: Sequence[Event], alerts: Sequence[Alert]) -> N
                 st.info("AI 설정이 변경되어 이전 답변을 숨겼습니다. 질문을 다시 조회하거나 예시 답변을 선택하세요.")
                 return
         if answer is None:
-            examples = [request_answer(session, item, events, alerts, example=True) for item in EXAMPLE_QUESTIONS]
-            answer = examples[0]
+            answer = request_answer(session, EXAMPLE_QUESTIONS[0], events, alerts, example=True)
             st.caption(f"기본 예시 · {EXAMPLE_QUESTIONS[0]}")
         else:
             st.text(f"조회한 질문 · {st.session_state.operator_answer_question}")
         checks = verify_answer(answer, events, alerts)
-        st.markdown('<span class="console-badge neutral">LLM 해석 · 판정 무관 · '
+        source = "오프라인 예시" if answer.offline else "LLM 해석"
+        st.markdown(f'<span class="console-badge neutral">{source} · 판정 무관 · '
                     f'근거 검증 {sum(checks)}/{len(checks)}</span>', unsafe_allow_html=True)
         if answer.offline:
             st.caption("캐시 예시 · 현재 엔진 로그로 생성·재검증 · 외부 호출 없음")

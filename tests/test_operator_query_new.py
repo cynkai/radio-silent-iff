@@ -9,7 +9,7 @@ from streamlit.testing.v1 import AppTest
 
 from iff import detect, scenarios
 from iff.briefing import BriefUnavailable, event_id
-from iff.briefing_session import BriefLimitReached, BriefSession
+from iff.briefing_session import BriefLimitReached, BriefSession, SESSION_LIMIT
 from iff.events import to_dicts
 from iff.operator_query import (AnswerSentence, EXAMPLE_QUESTIONS, build_answer,
                                 empty_filter, interpret_question, request_answer, select_events, verify_answer)
@@ -134,22 +134,44 @@ def test_offline_examples_derive_current_logs_without_network(logs):
     assert session.attempts == 0 and len(session.query_results) == 3
 
 
+def assert_query_status(app: AppTest, attempts: int, source: str | None) -> None:
+    assert not app.exception
+    assert app.session_state.brief_session.attempts == attempts
+    for label in ("세션 외부 요청", "브리핑과 공유하는 세션 요청"):
+        counts = [item.value.split(" · ")[0] for item in app.caption if item.value.startswith(label)]
+        assert counts == [f"{label} {attempts}/{SESSION_LIMIT}"]
+    badges = [item.value for item in app.container(key="operator_query")
+              if item.type == "markdown" and "console-badge" in item.value]
+    sources = [label for badge in badges for label in ("오프라인 예시", "LLM 해석") if label in badge]
+    assert sources == ([] if source is None else [source])
+
+
 def test_query_app_calls_only_on_click(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OPENAI_API_KEY", "test-only")
     with patch("iff.operator_query.interpret_question", return_value=empty_filter(rule="R3")) as interpret:
         app = AppTest.from_file(Path(__file__).resolve().parents[1] / "app.py", default_timeout=30).run()
         interpret.assert_not_called()
-        app.button(key="operator_query_submit").click().run()
-        assert interpret.call_count == 1 and not app.exception
+        assert len(app.session_state.brief_session.query_results) == 1
+        assert_query_status(app, 0, "오프라인 예시")
         app.button(key="operator_query_submit").click().run()
         assert interpret.call_count == 1
-        assert app.session_state.brief_session.attempts == 1
+        assert_query_status(app, 1, "LLM 해석")
+        app.button(key="operator_query_submit").click().run()
+        assert interpret.call_count == 1
+        assert_query_status(app, 1, "LLM 해석")
         app.text_input(key="operator_question").set_value("\u00a0\u2003\t\n").run()
         assert app.button(key="operator_query_submit").disabled
         assert not app.button(key="operator_example_submit").disabled
         app.button(key="operator_example_submit").click().run()
-        assert not app.exception and app.session_state.operator_answer.offline
-        assert interpret.call_count == 1 and app.session_state.brief_session.attempts == 1
+        assert app.session_state.operator_answer.offline and interpret.call_count == 1
+        assert_query_status(app, 1, "오프라인 예시")
+
+        interpret.side_effect = OpenAIError("synthetic failure")
+        app.text_input(key="operator_question").set_value("different question").run()
+        app.button(key="operator_query_submit").click().run()
+        assert interpret.call_count == 2
+        assert any("요청에 실패" in item.value for item in app.info)
+        assert_query_status(app, 2, None)
 
 
 def assert_query_failure(app: AppTest, category: str) -> None:
