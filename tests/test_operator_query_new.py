@@ -248,8 +248,12 @@ def test_offline_query_failure_persists_until_example_recovery(query_panel: AppT
     sdk.assert_not_called()
 
 
+@pytest.mark.parametrize(("status", "content_type", "notice"), [
+    (200, "text/html", "응답"),
+    (502, "text/plain; charset=base64", "OpenAI 요청에 실패"),
+])
 def test_malformed_gateway_response_clears_prior_answer_until_example_recovery(
-    query_panel: AppTest, monkeypatch: pytest.MonkeyPatch,
+    query_panel: AppTest, monkeypatch: pytest.MonkeyPatch, status: int, content_type: str, notice: str,
 ) -> None:
     monkeypatch.setenv("no_proxy", "*")
     monkeypatch.setenv("OPENAI_API_KEY", "test-only")
@@ -261,7 +265,7 @@ def test_malformed_gateway_response_clears_prior_answer_until_example_recovery(
                      "message": {"role": "assistant", "content": empty_filter().model_dump_json()}}],
     })
     malformed = httpx.Response(
-        200, text="<html>RAW_PROVIDER_SENTINEL</html>", headers={"content-type": "text/html"},
+        status, content=b"<html>RAW_PROVIDER_SENTINEL</html>", headers={"content-type": content_type},
     )
     with patch.object(httpx.HTTPTransport, "handle_request", side_effect=[valid, malformed]) as transport:
         app.text_input(key="operator_question").set_value("previous question").run()
@@ -271,13 +275,14 @@ def test_malformed_gateway_response_clears_prior_answer_until_example_recovery(
 
         app.text_input(key="operator_question").set_value("next question").run()
         app.button(key="operator_query_submit").click().run()
-        assert_query_failure(app, "응답")
+        assert_query_failure(app, notice)
         assert "예시 답변 보기" in app.info[0].value and not app.text
         assert app.session_state.operator_query_result.answer is None
         assert app.session_state.operator_query_result.question is None
         assert app.session_state.brief_session.query_results == cached
+        assert "RAW_PROVIDER_SENTINEL" not in repr(app.session_state)
         app.checkbox(key="unrelated").check().run()
-        assert_query_failure(app, "응답")
+        assert_query_failure(app, notice)
         assert not app.text
 
         app.button(key="operator_example_submit").click().run()
