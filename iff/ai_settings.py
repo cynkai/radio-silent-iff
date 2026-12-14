@@ -61,6 +61,14 @@ def configured_base_url() -> httpx.URL | None:
     return url
 
 
+def split_gateway_url(url: httpx.URL) -> tuple[httpx.URL, bytes | None]:
+    """Give the SDK a path it can extend without appending to a query value."""
+    path, separator, query = url.raw_path.partition(b"?")
+    if not path.endswith(b"/"):
+        path += b"/"
+    return url.copy_with(raw_path=path, fragment=None), query if separator else None
+
+
 @dataclass(frozen=True, slots=True)
 class AIService:
     """Validated settings for one request. Only cache_key belongs in a cache or session."""
@@ -71,13 +79,11 @@ class AIService:
 
     @property
     def cache_key(self) -> str:
-        # Match the SDK's single trailing slash. Gateways can route by path or query.
-        path = self.base_url.raw_path
-        if not path.endswith(b"/"):
-            path += b"/"
-        endpoint = self.base_url.copy_with(raw_path=path, fragment=None)
-        identity = json.dumps([self.model, str(endpoint)])
-        return hashlib.sha256(identity.encode()).hexdigest()
+        endpoint, query = split_gateway_url(self.base_url)
+        identity = [self.model, str(endpoint)]
+        if query is not None:
+            identity.append(query.decode("ascii"))
+        return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
 
 
 def configured_service(api_key: str) -> AIService | None:

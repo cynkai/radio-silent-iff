@@ -14,7 +14,11 @@ from iff.events import to_dicts
 from iff.operator_query import (AnswerSentence, EXAMPLE_QUESTIONS, build_answer,
                                 empty_filter, interpret_question, request_answer, select_events, verify_answer)
 
-BLANK_QUESTIONS = ("", " \t\n", "\u00a0\u2003\u3000", "\u200b", "\ufeff", " \u200e\u200f\t", "\x00\u200d\u2060")
+BLANK_QUESTIONS = (
+    "", " \t\n", "\u00a0\u2003\u3000", "\u200b", "\ufeff", " \u200e\u200f\t", "\x00\u200d\u2060",
+    "\u3164", "\uffa0", "\u115f\u1160", "\u2800", " \u034f\u200b", "\u180b\u180c\u180d\u180f",
+    "\ufe00\ufe0f", "\U000e0100\U000e01ef",
+)
 
 
 @pytest.fixture
@@ -84,7 +88,7 @@ def test_question_input_ignores_invisible_only_drafts_but_preserves_unicode(
         interpret.assert_not_called()
         assert app.session_state.brief_session.attempts == 0
 
-        question = "개발자 👩\u200d💻의 cafe\u0301?"
+        question = "개발자 👩\u200d💻의 cafe\u0301? \u3164☕\ufe0f \u2800字\U000e0100"
         app.text_input(key="operator_question").set_value(question).run()
         app.button(key="operator_query_submit").click().run()
         assert not app.exception and app.session_state.operator_query_result.question == question
@@ -244,8 +248,12 @@ def test_offline_query_failure_persists_until_example_recovery(query_panel: AppT
     sdk.assert_not_called()
 
 
+@pytest.mark.parametrize(("status", "content_type", "notice"), [
+    (200, "text/html", "응답"),
+    (502, "text/plain; charset=base64", "OpenAI 요청에 실패"),
+])
 def test_malformed_gateway_response_clears_prior_answer_until_example_recovery(
-    query_panel: AppTest, monkeypatch: pytest.MonkeyPatch,
+    query_panel: AppTest, monkeypatch: pytest.MonkeyPatch, status: int, content_type: str, notice: str,
 ) -> None:
     monkeypatch.setenv("no_proxy", "*")
     monkeypatch.setenv("OPENAI_API_KEY", "test-only")
@@ -257,7 +265,7 @@ def test_malformed_gateway_response_clears_prior_answer_until_example_recovery(
                      "message": {"role": "assistant", "content": empty_filter().model_dump_json()}}],
     })
     malformed = httpx.Response(
-        200, text="<html>RAW_PROVIDER_SENTINEL</html>", headers={"content-type": "text/html"},
+        status, content=b"<html>RAW_PROVIDER_SENTINEL</html>", headers={"content-type": content_type},
     )
     with patch.object(httpx.HTTPTransport, "handle_request", side_effect=[valid, malformed]) as transport:
         app.text_input(key="operator_question").set_value("previous question").run()
@@ -267,13 +275,14 @@ def test_malformed_gateway_response_clears_prior_answer_until_example_recovery(
 
         app.text_input(key="operator_question").set_value("next question").run()
         app.button(key="operator_query_submit").click().run()
-        assert_query_failure(app, "응답")
+        assert_query_failure(app, notice)
         assert "예시 답변 보기" in app.info[0].value and not app.text
         assert app.session_state.operator_query_result.answer is None
         assert app.session_state.operator_query_result.question is None
         assert app.session_state.brief_session.query_results == cached
+        assert "RAW_PROVIDER_SENTINEL" not in repr(app.session_state)
         app.checkbox(key="unrelated").check().run()
-        assert_query_failure(app, "응답")
+        assert_query_failure(app, notice)
         assert not app.text
 
         app.button(key="operator_example_submit").click().run()

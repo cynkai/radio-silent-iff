@@ -12,7 +12,10 @@ from iff.operator_query import empty_filter, request_answer
 pytestmark = pytest.mark.usefixtures("isolated_brief_api")
 malformed_response = pytest.mark.parametrize(("content_type", "body"), [
     pytest.param("text/html", b"<html>private gateway reply</html>", id="html"),
+    pytest.param("text/plain; charset=base64", b"private gateway reply", id="non-text-charset"),
+    pytest.param("text/plain; charset=rot13", b"private gateway reply", id="transform-charset"),
     pytest.param("application/json", b'{"private":', id="truncated-json"),
+    pytest.param("application/json", b'{"private":' + b'7' * 4500 + b'}', id="oversized-integer"),
     pytest.param("application/json", b'{"private":"\xff"}', id="invalid-utf8"),
     pytest.param("application/json", b'{"choices":{"private":1}}', id="choices-object"),
     pytest.param("application/json", b'{"choices":[null]}', id="null-choice"),
@@ -47,6 +50,14 @@ def completion(content: str, *, finish_reason: str = "stop", refusal: str | None
         "id": "fixture", "object": "chat.completion", "created": 1, "model": "fixture",
         "choices": [{"index": 0, "finish_reason": finish_reason, "message": message}],
     })
+
+
+def test_misleading_charset_does_not_change_valid_json() -> None:
+    brief = Brief(summary="테스트 응답", findings=[], recommendations=[])
+    response = completion(brief.model_dump_json())
+    response.headers["Content-Type"] = "application/json; charset=base64"
+    with patch.object(httpx.HTTPTransport, "handle_request", return_value=response):
+        assert BriefSession().request("{}").brief == brief
 
 
 @malformed_response

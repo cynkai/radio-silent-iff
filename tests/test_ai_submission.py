@@ -20,17 +20,18 @@ def assert_confirmation_requested(app: AppTest, host: str) -> None:
     assert "private-" not in repr(app.session_state)
 
 
-@pytest.mark.parametrize(("initial_key", "new_url", "host"), [
-    ("private-key", NEXT_URL, "second.invalid"),
-    ("private-key", "https://first.invalid/private-other", "first.invalid"),
-    ("", FIRST_URL, "first.invalid"),
-], ids=["host", "path", "offline-to-live"])
+@pytest.mark.parametrize(("initial_key", "initial_url", "new_url", "host"), [
+    ("private-key", FIRST_URL, NEXT_URL, "second.invalid"),
+    ("private-key", FIRST_URL, "https://first.invalid/private-other", "first.invalid"),
+    ("private-key", FIRST_URL + "?q=private-one", FIRST_URL + "?q=private-one/", "first.invalid"),
+    ("", FIRST_URL, FIRST_URL, "first.invalid"),
+], ids=["host", "path", "query-trailing-slash", "offline-to-live"])
 def test_question_requires_another_click_after_a_silent_change(
-    query_panel: AppTest, monkeypatch: pytest.MonkeyPatch, initial_key: str, new_url: str, host: str,
+    query_panel: AppTest, monkeypatch: pytest.MonkeyPatch, initial_key: str, initial_url: str, new_url: str, host: str,
 ) -> None:
     app = query_panel
     monkeypatch.setenv("OPENAI_API_KEY", initial_key)
-    monkeypatch.setenv("OPENAI_BASE_URL", FIRST_URL)
+    monkeypatch.setenv("OPENAI_BASE_URL", initial_url)
     app.text_input(key="operator_question").set_value("unsent draft").run()
     original = "first.invalid" if initial_key else "외부 AI 요청이 꺼져 있습니다"
     assert any(original in item.value for item in app.caption)

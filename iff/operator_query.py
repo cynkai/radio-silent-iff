@@ -104,8 +104,18 @@ class OfflineQuestionUnavailable(BriefUnavailable):
 
 
 def has_question_text(question: str) -> bool:
-    # Ignore control and format characters for emptiness only. Joiners can be part of real text.
-    return any(not char.isspace() and unicodedata.category(char) not in {"Cc", "Cf"} for char in question)
+    # Test for content without stripping joiners or selectors from real text.
+    for char in question:
+        if char.isspace() or unicodedata.category(char) in {"Cc", "Cf"}:
+            continue
+        if char in "\u115f\u1160\u3164\uffa0\u2800\u034f":  # Hangul fillers, blank braille, grapheme joiner
+            continue
+        # Mongolian, standard and supplementary variation selectors.
+        if (char in "\u180b\u180c\u180d\u180f" or "\ufe00" <= char <= "\ufe0f"
+                or "\U000e0100" <= char <= "\U000e01ef"):
+            continue
+        return True
+    return False
 
 
 def _normalize_question(question: str) -> str:

@@ -1,14 +1,13 @@
 """Keep AI requests on the configured origin and validate completion responses."""
 from collections.abc import Iterator
 from contextlib import contextmanager
-from json import JSONDecodeError
 
 import httpx
 from openai import DefaultHttpxClient, OpenAI, OpenAIError
 from openai.types.chat import ChatCompletionMessageParam
 from openai.types.shared_params import ResponseFormatJSONSchema
 
-from .ai_settings import configured_base_url, normalize_api_key
+from .ai_settings import configured_base_url, normalize_api_key, split_gateway_url
 
 
 class BriefUnavailable(RuntimeError):
@@ -21,7 +20,8 @@ def request_completion_text(
 ) -> str:
     try:
         response = client.chat.completions.create(model=model, messages=messages, response_format=response_format)
-    except (JSONDecodeError, UnicodeDecodeError):
+    except ValueError:
+        # JSON decoding also raises plain ValueError for integers over Python's digit limit.
         raise BriefUnavailable("Unreadable AI response") from None
 
     # A gateway can return HTTP 200 with plain text or a partial completion.
@@ -45,6 +45,12 @@ def _origin(url: httpx.URL) -> tuple[str, bytes, int | None]:
     return url.scheme, url.raw_host, port
 
 
+def _use_utf8_for_response_text(response: httpx.Response) -> None:
+    # The SDK reads text for gateway errors. Never use a non-text codec from a charset header.
+    # HTTPX still parses JSON directly from the response bytes.
+    response.encoding = "utf-8"
+
+
 @contextmanager
 def open_ai_client(api_key: str, *, expected_url: httpx.URL | None = None) -> Iterator[OpenAI]:
     key = normalize_api_key(api_key)
@@ -59,7 +65,8 @@ def open_ai_client(api_key: str, *, expected_url: httpx.URL | None = None) -> It
         # Certificate and proxy setup errors can include local paths or credentials.
         raise OpenAIError("Could not initialize the AI connection") from None
     with transport as http_client:
-        client = OpenAI(api_key=key, base_url=url, timeout=20.0, max_retries=0, http_client=http_client)
+        endpoint, query = split_gateway_url(url)
+        client = OpenAI(api_key=key, base_url=endpoint, timeout=20.0, max_retries=0, http_client=http_client)
         # The pinned SDK merges OPENAI_CUSTOM_HEADERS even with default_headers={}.
         # Discard inherited headers on this client before HTTPX encodes them.
         client._custom_headers = {}
@@ -67,10 +74,16 @@ def open_ai_client(api_key: str, *, expected_url: httpx.URL | None = None) -> It
         client.project = None
         configured_origin = _origin(url)
 
-        def check_destination(request: httpx.Request) -> None:
+        def prepare_destination(request: httpx.Request) -> None:
             if request.url.userinfo or _origin(request.url) != configured_origin:
                 raise OpenAIError("AI request blocked because the destination is not allowed")
+            # HTTPX carries extensions across redirects. Only the initial URL gets gateway parameters.
+            if query is not None and "iff.gateway_query" not in request.extensions:
+                request.extensions["iff.gateway_query"] = True
+                params = b"&".join(part for part in (query, request.url.query) if part)
+                request.url = request.url.copy_with(query=params)
 
         # HTTPX runs request hooks before each transport call, including redirects.
-        http_client.event_hooks["request"].append(check_destination)
+        http_client.event_hooks["request"].append(prepare_destination)
+        http_client.event_hooks["response"].append(_use_utf8_for_response_text)
         yield client
