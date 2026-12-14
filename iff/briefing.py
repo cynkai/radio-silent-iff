@@ -11,7 +11,7 @@ import streamlit as st
 from openai import OpenAIError
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from .ai_client import open_ai_client
+from .ai_client import BriefUnavailable, open_ai_client, request_completion_text
 from .ai_settings import AIService, _setting, configured_service
 from .events import Event
 from .rule_engine import Alert
@@ -57,10 +57,6 @@ class BriefResult:
     cached_example: bool
 
 
-class BriefUnavailable(RuntimeError):
-    """Missing credentials or an empty/refused model response."""
-
-
 def event_id(event: Event) -> str:
     """Stable display identifier without changing the event schema."""
     return "E-" + hashlib.sha256(event.to_json().encode()).hexdigest()[:12]
@@ -88,7 +84,8 @@ def generate_brief(context: str, *, model: str | None = None, service: AIService
     if service is None:
         raise BriefUnavailable("AI service unavailable")
     with open_ai_client(service.api_key, expected_url=service.base_url) as client:
-        response = client.chat.completions.create(
+        content = request_completion_text(
+            client,
             model=model or service.model,
             messages=[
                 {"role": "system", "content": (
@@ -106,12 +103,7 @@ def generate_brief(context: str, *, model: str | None = None, service: AIService
                 "name": "iff_brief", "strict": True, "schema": Brief.model_json_schema(),
             }},
         )
-    if not response.choices or response.choices[0].finish_reason != "stop":
-        raise BriefUnavailable("Incomplete model response")
-    message = response.choices[0].message
-    if message.refusal or not message.content:
-        raise BriefUnavailable("Empty or refused model response")
-    return Brief.model_validate_json(message.content)
+    return Brief.model_validate_json(content)
 
 
 def verify_brief(brief: Brief, events: Sequence[Event], alerts: Sequence[Alert]) -> Verification:

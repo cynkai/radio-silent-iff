@@ -1,11 +1,41 @@
-"""Keep AI requests on the origin configured for this client."""
+"""Keep AI requests on the configured origin and validate completion responses."""
 from collections.abc import Iterator
 from contextlib import contextmanager
+from json import JSONDecodeError
 
 import httpx
 from openai import DefaultHttpxClient, OpenAI, OpenAIError
+from openai.types.chat import ChatCompletionMessageParam
+from openai.types.shared_params import ResponseFormatJSONSchema
 
 from .ai_settings import configured_base_url, normalize_api_key
+
+
+class BriefUnavailable(RuntimeError):
+    """Missing credentials or an unusable model response."""
+
+
+def request_completion_text(
+    client: OpenAI, *, model: str, messages: list[ChatCompletionMessageParam],
+    response_format: ResponseFormatJSONSchema,
+) -> str:
+    try:
+        response = client.chat.completions.create(model=model, messages=messages, response_format=response_format)
+    except (JSONDecodeError, UnicodeDecodeError):
+        raise BriefUnavailable("Unreadable AI response") from None
+
+    # A gateway can return HTTP 200 with plain text or a partial completion.
+    choices = getattr(response, "choices", None)
+    if not isinstance(choices, list) or not choices:
+        raise BriefUnavailable("Missing completion choices")
+    choice = choices[0]
+    if getattr(choice, "finish_reason", None) != "stop":
+        raise BriefUnavailable("Incomplete model response")
+    message = getattr(choice, "message", None)
+    content = getattr(message, "content", None)
+    if getattr(message, "refusal", None) or not isinstance(content, str) or not content.strip():
+        raise BriefUnavailable("Empty or refused model response")
+    return content
 
 
 def _origin(url: httpx.URL) -> tuple[str, bytes, int | None]:
