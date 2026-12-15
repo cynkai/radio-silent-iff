@@ -1,3 +1,4 @@
+from html import escape
 from typing import Final
 
 import streamlit as st
@@ -13,6 +14,18 @@ ACCENT: Final = "#5ad4e6"
 WAITING: Final = MUTED
 BODY_FONT: Final = '"IBM Plex Sans KR", system-ui, sans-serif'
 MONO_FONT: Final = '"IBM Plex Mono", ui-monospace, "IBM Plex Sans KR", monospace'
+
+
+def render_finding(text: str, *, valid: bool) -> None:
+    # Keep formatting under app control. Markdown can load images even after HTML escaping.
+    body = escape(text)
+    if not valid:
+        body = f'<span class="brief-unverified"><s>{body}</s> · 근거 없음</span>'
+    st.html(f'<div class="brief-finding">{body}</div>')
+
+
+def render_reference(text: str) -> None:
+    st.html(f'<div class="brief-reference">{escape(text)}</div>', width="content")
 
 
 def apply_console_style() -> None:
@@ -98,7 +111,9 @@ def apply_console_style() -> None:
     .console-badge.low {{ color: {ACCENT}; }}
     .console-badge.neutral {{ color: var(--console-muted); }}
     .brief-unverified {{ color: var(--text-color); opacity: .6; }}
-    .brief-finding {{ line-height: 1.6; word-break: keep-all; overflow-wrap: anywhere; }}
+    .brief-finding, .brief-reference {{
+        line-height: 1.6; word-break: keep-all; overflow-wrap: anywhere; white-space: pre-wrap; }}
+    .brief-reference {{ color: var(--console-muted); font-size: .875rem; }}
     .st-key-experiments [data-testid="stCaptionContainer"] * {{
         word-break: keep-all; overflow-wrap: anywhere; }}
     .st-key-situation_briefing [data-testid="stText"] span,

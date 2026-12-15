@@ -1,3 +1,4 @@
+from html import escape
 from pathlib import Path
 from unittest.mock import ANY, MagicMock, patch
 
@@ -11,7 +12,7 @@ from iff import detect, scenarios
 from iff.briefing import BriefUnavailable, event_id
 from iff.briefing_session import BriefLimitReached, BriefSession, SESSION_LIMIT
 from iff.events import to_dicts
-from iff.operator_query import (AnswerSentence, EXAMPLE_QUESTIONS, build_answer,
+from iff.operator_query import (AnswerSentence, EXAMPLE_QUESTIONS, QueryAnswer, build_answer,
                                 empty_filter, interpret_question, request_answer, select_events, verify_answer)
 
 BLANK_QUESTIONS = (
@@ -205,10 +206,27 @@ def assert_query_failure(app: AppTest, category: str) -> None:
     assert not app.exception
     assert len(app.info) == 1 and category in app.info[0].value
     assert all("RAW_PROVIDER_SENTINEL" not in item.value
-               for group in (app.info, app.caption, app.markdown, app.code) for item in group)
+               for group in (app.info, app.caption, app.markdown, app.html, app.code) for item in group)
     assert not any("기본 예시" in item.value for item in app.caption)
-    assert not any("brief-finding" in item.value for item in app.markdown)
+    assert not app.html
     assert len(app.code) == 0
+
+
+def test_answer_text_and_references_are_literal(query_panel: AppTest) -> None:
+    text = "안내 **원문** <예시> & 메모\n\n![그림](https://fixture.invalid/image)"
+    reference = "[참조 <A & B>](https://fixture.invalid/doc)"
+    answer = QueryAnswer(filters=empty_filter(), offline=True, sentences=[
+        AnswerSentence(text=text, evidence_event_ids=[reference]),
+    ])
+    with (patch("iff.operator_query_panel.request_answer", return_value=answer),
+          patch("iff.operator_query_panel.verify_answer", return_value=[True])):
+        app = query_panel.run()
+    assert not app.exception
+    assert all("fixture.invalid" not in item.value for group in (app.markdown, app.caption) for item in group)
+    finding, label = app.html
+    assert escape(text) in finding.value and "<s>" not in finding.value
+    assert escape(reference) in label.value
+    assert not any(item.proto.unsafe_allow_javascript for item in app.html)
 
 
 def test_answer_labels_the_submitted_question_as_plain_text(query_panel: AppTest, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -234,7 +252,7 @@ def test_answer_labels_the_submitted_question_as_plain_text(query_panel: AppTest
 def test_offline_query_failure_persists_until_example_recovery(query_panel: AppTest) -> None:
     app = query_panel
     app.button(key="operator_example_submit").click().run()
-    assert any("brief-finding" in item.value for item in app.markdown)
+    assert any("brief-finding" in item.value for item in app.html)
     app.text_input(key="operator_question").set_value("새로운 임의 질문").run()
     with patch("iff.operator_query.open_ai_client") as sdk:
         app.button(key="operator_query_submit").click().run()
@@ -243,7 +261,7 @@ def test_offline_query_failure_persists_until_example_recovery(query_panel: AppT
         assert_query_failure(app, "오프라인")
         app.button(key="operator_example_submit").click().run()
     assert not app.exception and len(app.info) == 0
-    assert any("brief-finding" in item.value for item in app.markdown)
+    assert any("brief-finding" in item.value for item in app.html)
     assert len(app.code) == 1 and app.session_state.brief_session.attempts == 0
     sdk.assert_not_called()
 

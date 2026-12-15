@@ -1,10 +1,11 @@
+from html import escape
 from unittest.mock import patch
 
 import pytest
 from openai import OpenAIError
 from streamlit.testing.v1 import AppTest
 
-from iff.briefing import Brief
+from iff.briefing import Brief, Finding
 from iff.briefing_session import SESSION_LIMIT, BriefSession
 
 
@@ -24,6 +25,28 @@ from iff.briefing_panel import render_briefing
 events = [SimpleNamespace(to_json=lambda: st.session_state.get("fixture_input", "first"), unit_id="fixture", reject_stage=None)]
 render_briefing(events, [], key={key!r}, show_example={show_example!r})
 '''
+
+
+def test_model_markdown_and_unknown_references_stay_literal(
+    monkeypatch: pytest.MonkeyPatch, key: str, show_example: bool,
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    text = "**메모** <A & B>\n\n[문서](https://fixture.invalid/doc) ![사진](https://fixture.invalid/pic)"
+    reference = "![참조](https://fixture.invalid/ref) <C & D>"
+    finding = Finding(text=text, evidence_event_ids=[reference], rule="fixture")
+    brief = Brief(summary=text, findings=[finding], recommendations=[reference])
+    with patch("iff.briefing.generate_brief", return_value=brief) as generate:
+        app = AppTest.from_string(panel_script(key, show_example)).run()
+        app.button(key=f"{key}_generate").click().run()
+        for rerun in (False, True):
+            if rerun:
+                app.run()
+            assert not app.exception and [item.value for item in app.text] == [text, reference]
+            assert any("brief-finding" in item.value and f"<s>{escape(text)}</s>" in item.value for item in app.html)
+            assert any("brief-reference" in item.value and escape(reference) in item.value for item in app.html)
+            assert all("fixture.invalid" not in item.value for item in app.markdown)
+            assert all("fixture.invalid" not in (item.label + (item.key or "")) for item in app.button)
+            assert app.session_state.brief_session.attempts == generate.call_count == 1
 
 
 def test_failure_notice_follows_the_cached_brief(
