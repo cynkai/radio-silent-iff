@@ -2,7 +2,6 @@ import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from hashlib import sha256
-from html import escape
 from typing import Literal
 
 import streamlit as st
@@ -12,6 +11,7 @@ from pydantic import ValidationError
 from .ai_disclosure import DisclosedRecipient, REVIEW_RECIPIENT, RecipientChanged, show_recipient_notice
 from .briefing import BriefUnavailable
 from .briefing_session import BriefLimitReached, BriefSession, QueryCleared, QueryNotCompleted, SESSION_LIMIT
+from .console_style import render_finding, render_reference
 from .events import Event
 from .operator_query import (EXAMPLE_QUESTIONS, OfflineQuestionUnavailable, QueryAnswer, has_question_text,
                              query_records, query_service, request_answer, verify_answer)
@@ -174,10 +174,7 @@ def render_operator_query(events: Sequence[Event], alerts: Sequence[Alert]) -> N
         if not answer.sentences:
             st.info("현재 필터에 해당하는 로그가 없습니다.")
         for sentence, valid in zip(answer.sentences, checks):
-            text = escape(sentence.text)
-            if not valid:
-                text = f'<span class="brief-unverified"><s>{text}</s> · 근거 없음</span>'
-            st.markdown(f'<div class="brief-finding">{text}</div>', unsafe_allow_html=True)
-            st.caption(" · ".join(sentence.evidence_event_ids))
+            render_finding(sentence.text, valid=valid)
+            render_reference(" · ".join(sentence.evidence_event_ids))
         with st.expander("적용한 JSON 필터"):
             st.code(answer.filters.model_dump_json(indent=2), language="json", wrap_lines=True)

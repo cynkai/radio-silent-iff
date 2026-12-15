@@ -27,14 +27,15 @@ def test_previous_answer_only_appears_with_its_records(
         app.text_input(key="operator_question").set_value("unsent draft").run()
         assert not app.exception and question in app.text[0].value
         filters = app.code[0].value
-        assert any("brief-finding" in item.value for item in app.markdown) == example
+        assert any("brief-finding" in item.value for item in app.html) == example
 
         for notes, alerts in [(["a", "c"], []), (["a", "b"], [{"rule": "fixture", "evidence": []}])]:
             app.session_state["event_notes"] = notes
             app.session_state["fixture_alerts"] = alerts
             app.run()
             assert not app.exception and not app.text and not app.code
-            assert not any("brief-finding" in item.value or "console-badge" in item.value for item in app.markdown)
+            assert not app.html
+            assert not any("console-badge" in item.value for item in app.markdown)
             assert any("기록이 바뀌어" in item.value for item in app.info)
             assert app.text_input(key="operator_question").value == "unsent draft"
 

@@ -1,11 +1,11 @@
 from collections.abc import Sequence
-from html import escape
 
 import streamlit as st
 
 from .ai_disclosure import REVIEW_RECIPIENT, RecipientChanged, show_recipient_notice
 from .briefing import BriefResult, BriefUnavailable, build_context, event_id, verify_brief
 from .briefing_session import BriefLimitReached, BriefRetryUnavailable, BriefSession, SESSION_LIMIT
+from .console_style import render_finding, render_reference
 from .events import Event
 from .rule_engine import Alert
 
@@ -80,19 +80,19 @@ def render_briefing(events: Sequence[Event], alerts: Sequence[Alert], *,
         st.text(result.brief.summary)
         indices = {event_id(event): index for index, event in enumerate(events)}
         for number, item in enumerate(verified.findings):
-            valid = item.status == "통과"
             finding = item.finding
-            text = escape(finding.text)
-            if not valid:
-                text = f'<span class="brief-unverified"><s>{text}</s> · 근거 없음</span>'
-            st.markdown(f'<div class="brief-finding">{text}</div>', unsafe_allow_html=True)
+            render_finding(finding.text, valid=item.status == "통과")
             with st.container(horizontal=True):
                 for evidence in dict.fromkeys(finding.evidence_event_ids):
+                    # Only local identifiers belong in Markdown-capable button labels and keys.
+                    if evidence not in indices:
+                        render_reference(evidence)
+                        continue
                     evidence_key = (f"brief_evidence_{number}_{evidence}" if show_example
                                     else f"{key}_evidence_{number}_{evidence}")
                     st.button(evidence, key=evidence_key, type="tertiary",
-                              disabled=evidence not in indices, help="이벤트 상세 패널에서 근거 보기",
-                              on_click=_select_evidence, args=(indices.get(evidence, 0),))
+                              help="이벤트 상세 패널에서 근거 보기",
+                              on_click=_select_evidence, args=(indices[evidence],))
         with st.expander("운용자 검토 권고"):
             for recommendation in result.brief.recommendations:
                 st.text(recommendation)
